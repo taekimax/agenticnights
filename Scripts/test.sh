@@ -11,3 +11,5 @@ compile=(xcrun swiftc -swift-version 5 -num-threads 2 -module-cache-path "$proje
 "$project_root/.build/tests/display-brightness-tests"
 "${compile[@]}" "$project_root/Sources/DisplayBlackout.swift" "$project_root/Sources/PhysicalClickMonitor.swift" "$project_root/Tests/PhysicalClickTests.swift" -framework AppKit -o "$project_root/.build/tests/physical-click-tests"
 "$project_root/.build/tests/physical-click-tests"
+"${compile[@]}" "$project_root/Sources/BlackoutStartupGate.swift" "$project_root/Sources/DisplayBlackout.swift" "$project_root/Tests/BlackoutRecoveryTests.swift" -o "$project_root/.build/tests/blackout-recovery-tests"
+"$project_root/.build/tests/blackout-recovery-tests"

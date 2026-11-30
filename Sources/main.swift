@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let sleepPrevention = SleepPrevention()
     private var schedule = VeilSchedule()
     private var userActivity = UserActivity()
+    private let osBuild = BlackoutStartupGate.currentBuild()
+    private let acknowledgedBuildKey = "acknowledgedBlackoutOSBuild"
+    private var startupGate = BlackoutStartupGate(currentBuild: nil, acknowledgedBuild: nil)
     private var settings = VeilSettings.defaults
     private var statusItem: NSStatusItem!
     private var idleTimer: Timer?
@@ -45,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settings = loaded.validated()
         }
         persistSettings()
+        startupGate = BlackoutStartupGate(currentBuild: osBuild,
+            acknowledgedBuild: UserDefaults.standard.string(forKey: acknowledgedBuildKey))
+        userActivity.reset()
         legacyCleanup.run()
         installMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -183,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         idleTimer?.invalidate(); idleTimer = nil
         let now = Date()
         updateAwake(now: now)
-        if sessionAvailable && settings.enabled && !privacy.isCovered && !menuIsOpen && !updates.blocksBlackout && settingsWindow?.window?.isVisible != true {
+        if sessionAvailable && settings.enabled && !startupGate.isPaused && !privacy.isCovered && !menuIsOpen && !updates.blocksBlackout && settingsWindow?.window?.isVisible != true {
             if schedule.tick(now: now, settings: settings, idleSeconds: userActivity.idleSeconds()) { showCover() }
             if !privacy.isCovered, let next = schedule.nextCover {
                 let delay = max(0.1, next.timeIntervalSinceNow)
@@ -215,7 +221,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var coverStatusText: String {
         if let privacyError { return tr("error.blackout", ["error": privacyError]) }
-        return tr(privacy.isCovered ? "status.blackedOut" : (settings.enabled ? "menu.autoBlackout" : "status.off"))
+        if privacy.isYielding { return tr("status.authenticationPending") }
+        if settings.enabled && startupGate.isPaused && !privacy.isCovered { return tr("status.startupPaused") }
+        return tr(privacy.isDisplayCovered ? "status.blackedOut" : (settings.enabled ? "menu.autoBlackout" : "status.off"))
     }
 
     private var awakeStatusText: String {
@@ -252,10 +260,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let checked { item.state = checked ? .on : .off }
             return item
         }
-        let blackoutKey = privacy.isCovered ? (settings.requireAuthentication ? "menu.endBlackoutAuth" : "menu.endBlackout") : "menu.blackOut"
+        let blackoutKey = privacy.isYielding ? "menu.retryAuthentication" :
+            (privacy.isCovered ? (privacy.isLocked ? "menu.endBlackoutAuth" : "menu.endBlackout") : "menu.blackOut")
         add(blackoutKey, #selector(toggleCover)).isEnabled = updates?.blocksBlackout != true
         menu.addItem(.separator())
         add("menu.autoBlackout", #selector(toggleEnabled), checked: settings.enabled)
+        if settings.enabled && startupGate.isPaused {
+            add("menu.resumeAfterSetup", #selector(resumeAfterSetup)).isEnabled = sessionAvailable
+        }
         let interval = add("menu.autoDelay", nil)
         interval.title = tr("menu.autoDelay", ["minutes": String(settings.intervalMinutes)])
         let intervals = NSMenu(); intervals.autoenablesItems = false
@@ -310,6 +322,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleDisplay() {
         var updated = settings; updated.awake.keepDisplayOn.toggle(); _ = applySettings(updated)
     }
+    @objc private func resumeAfterSetup() {
+        guard sessionAvailable, startupGate.isPaused else { return }
+        if let osBuild { UserDefaults.standard.set(osBuild, forKey: acknowledgedBuildKey) }
+        // If the build is unavailable this acknowledgement lasts for this launch only.
+        startupGate.acknowledge()
+        userActivity.reset()
+        schedule.reset()
+        updateState()
+    }
     @objc private func toggleEnabled() {
         var updated = settings; updated.enabled.toggle(); _ = applySettings(updated)
     }
@@ -335,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleCover() {
-        if privacy.isCovered { privacy.requestUnlock() }
+        if privacy.isCovered { privacy.requestUnlock(retry: true) }
         else { showCover() }
     }
 
@@ -438,7 +459,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "localizationWarnings": Localization.shared.warnings,
             "bundlePath": Bundle.main.bundlePath, "enabled": settings.enabled,
             "requireAuthentication": settings.requireAuthentication,
-            "covered": privacy.isCovered, "authenticationVisible": privacy.isAuthenticating,
+            "covered": privacy.isDisplayCovered, "authenticationVisible": privacy.isAuthenticating,
+            "authenticationPending": privacy.isYielding,
+            "autoBlackoutPausedForSetup": startupGate.isPaused,
             "iconAction": settings.iconAction.rawValue,
             "shortcut": settings.shortcut.displayName,
             "shortcutKeyCode": settings.shortcut.keyCode, "shortcutModifiers": settings.shortcut.modifiers,

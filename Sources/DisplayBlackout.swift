@@ -13,7 +13,7 @@ final class DisplayBlackout {
         var errorDescription: String? { message }
     }
 
-    private struct Ramp {
+    struct Ramp {
         let red: [CGGammaValue]
         let green: [CGGammaValue]
         let blue: [CGGammaValue]
@@ -23,17 +23,31 @@ final class DisplayBlackout {
         }
     }
 
+    struct Backend {
+        let displays: () throws -> [(String, CGDirectDisplayID)]
+        let read: (CGDirectDisplayID) throws -> Ramp
+        let blacken: (CGDirectDisplayID) throws -> Void
+        let restore: (Ramp, CGDirectDisplayID) -> CGError
+    }
+
+    private let backend: Backend
+
+    init(backend: Backend = Backend(displays: DisplayBlackout.onlineDisplays,
+        read: DisplayBlackout.readRamp, blacken: DisplayBlackout.blacken,
+        restore: { $0.restore(to: $1) })) {
+        self.backend = backend
+    }
+
     // UUIDs survive display-ID changes when a monitor reconnects during a session.
     private var originals: [String: Ramp] = [:]
     private(set) var isActive = false
-    private(set) var isPaused = false
 
     /// Lifecycle methods are called on the main thread by the cover controller.
     func begin() throws {
         guard !isActive else { return }
-        originals.removeAll()
+        let errors = end()
+        guard errors.isEmpty else { throw Failure(message: errors.joined(separator: "; ")) }
         isActive = true
-        isPaused = false
         do {
             try refresh()
         } catch {
@@ -49,66 +63,39 @@ final class DisplayBlackout {
     /// Call after display/wake notifications and their bounded retries; macOS may reset ramps.
     func refresh() throws {
         guard isActive else { return }
-        let displays = try onlineDisplays()
+        let displays = try backend.displays()
         guard !displays.isEmpty else { throw Failure(message: "No active display is available.") }
         for (uuid, display) in displays where originals[uuid] == nil {
-            originals[uuid] = try readRamp(display)
+            originals[uuid] = try backend.read(display)
         }
-        guard !isPaused else { return }
-        for (_, display) in displays { try blacken(display) }
+        for (_, display) in displays { try backend.blacken(display) }
     }
 
-    /// Show the authentication backdrops before pausing, so restoring gamma reveals only
-    /// the system authentication UI. On failure reapply blackout and leave the pause uncommitted.
-    func pause() throws {
-        guard isActive, !isPaused else { return }
-        let displays = try onlineDisplays()
-        do {
-            for (uuid, display) in displays {
-                guard let ramp = originals[uuid] else { continue }
-                let result = ramp.restore(to: display)
-                guard result == .success else { throw failure("Restore", display, result) }
-            }
-            isPaused = true
-        } catch {
-            for (_, display) in displays { try? blacken(display) }
-            throw error
-        }
-    }
-
-    /// Reapply blackout before removing the authentication backdrops.
-    func resume() throws {
-        guard isActive, isPaused else { return }
-        let displays = try onlineDisplays()
-        for (uuid, display) in displays where originals[uuid] == nil {
-            originals[uuid] = try readRamp(display)
-        }
-        for (_, display) in displays { try blacken(display) }
-        isPaused = false
-    }
-
-    /// Attempt every restoration even when one output fails. Disconnected outputs
-    /// cannot be restored; macOS owns their next connection's configuration.
+    /// Restore each connected output independently. Keep failed originals for
+    /// retries; never blacken a restored display if another restore fails.
     @discardableResult
     func end() -> [String] {
-        guard isActive else { return [] }
+        isActive = false
+        guard !originals.isEmpty else { return [] }
         var errors: [String] = []
         do {
-            for (uuid, display) in try onlineDisplays() {
+            let displays = try backend.displays()
+            let connected = Set(displays.map { $0.0 })
+            for (uuid, display) in displays {
                 guard let ramp = originals[uuid] else { continue }
-                let result = ramp.restore(to: display)
-                if result != .success { errors.append(failure("Restore", display, result).message) }
+                let result = backend.restore(ramp, display)
+                if result == .success { originals.removeValue(forKey: uuid) }
+                else { errors.append(Self.failure("Restore", display, result).message) }
             }
+            // macOS owns a disconnected display's next connection configuration.
+            originals = originals.filter { connected.contains($0.key) }
         } catch {
             errors.append(error.localizedDescription)
         }
-        originals.removeAll()
-        isActive = false
-        isPaused = false
         return errors
     }
 
-    private func onlineDisplays() throws -> [(String, CGDirectDisplayID)] {
+    private static func onlineDisplays() throws -> [(String, CGDirectDisplayID)] {
         var count: UInt32 = 0
         var result = CGGetActiveDisplayList(0, nil, &count)
         guard result == .success else { throw Failure(message: "Cannot enumerate displays (\(result.rawValue)).") }
@@ -123,7 +110,7 @@ final class DisplayBlackout {
         }
     }
 
-    private func readRamp(_ display: CGDirectDisplayID) throws -> Ramp {
+    private static func readRamp(_ display: CGDirectDisplayID) throws -> Ramp {
         let capacity = CGDisplayGammaTableCapacity(display)
         guard capacity > 0 else { throw Failure(message: "Display \(display) does not expose gamma tables.") }
         var red = [CGGammaValue](repeating: 0, count: Int(capacity))
@@ -138,7 +125,7 @@ final class DisplayBlackout {
                     blue: Array(blue.prefix(Int(count))))
     }
 
-    private func blacken(_ display: CGDirectDisplayID) throws {
+    private static func blacken(_ display: CGDirectDisplayID) throws {
         let capacity = CGDisplayGammaTableCapacity(display)
         guard capacity > 0 else { throw Failure(message: "Display \(display) does not expose gamma tables.") }
         let zeros = [CGGammaValue](repeating: 0, count: Int(capacity))
@@ -146,7 +133,7 @@ final class DisplayBlackout {
         guard result == .success else { throw failure("Blackout", display, result) }
     }
 
-    private func failure(_ operation: String, _ display: CGDirectDisplayID, _ result: CGError) -> Failure {
+    private static func failure(_ operation: String, _ display: CGDirectDisplayID, _ result: CGError) -> Failure {
         Failure(message: "\(operation) failed for display \(display) (\(result.rawValue)).")
     }
 

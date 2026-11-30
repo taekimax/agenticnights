@@ -8,7 +8,7 @@
 
 Screen blackout and sleep prevention for macOS, without a system permission grant.
 
-**2.2.0 · build 18 · macOS 13+ · English / Korean · MIT**
+**2.2.1 · build 19 · macOS 13+ · English / Korean · MIT**
 
 ### Install
 
@@ -39,13 +39,15 @@ The installer preserves settings and translations and moves the previous app to 
 
 Automatic Blackout starts after **10 minutes of physical inactivity** by default. Keyboard, mouse and trackpad activity restarts the wait. Normal synthetic agent input does not postpone it. Choose a delay from the menu or enter 1–1440 minutes in Settings. Invalid input keeps the previous value and displays an error.
 
-Blackout sets display gamma to zero, so compatible agents can still capture and use the desktop. Brightness is also reduced on displays macOS can control, including the built-in display. Ending or suspending blackout restores saved colors and brightness. Other external monitors need their own brightness controls; DisplayLink is unsupported.
+Blackout zeros the display gamma ramps so compatible agents can still capture and use the desktop. Ending or suspending blackout restores the saved ramps. DisplayLink is unsupported.
 
 **Click to end blackout.** Mouse movement, scrolling and typing leave it in place. Keyboard input and the first click pass through to the front app. Normal synthetic agent clicks leave blackout in place; agents sending hardware-source events may be treated as human input.
 
-Enable **Require Touch ID or password to end the blackout** to use the macOS authentication dialog. Touch ID or your Mac login password ends blackout. Cancelling, failed authentication or switching to another app restores blackout. While the dialog is open, black windows cover the desktop and appear in agent captures. The menu, shortcut and ordinary Quit requests use the same authentication flow. Turning the option off also requires authentication; other settings, such as Prevent Sleep, change without it. System shutdown and logout proceed normally. If macOS cannot authenticate the account, the option cannot be enabled. If the account has no login password, an active blackout ends without authentication.
+Enable **Require Touch ID or password to end the blackout** to use macOS authentication for protected app actions. The screen becomes usable before authentication is requested, with no covering window. If authentication is cancelled or unavailable, the screen stays visible and protected actions still require authentication. Use **Retry Mac Authentication…** from the menu after finishing any macOS dialog. Turning protection off also requires authentication. System shutdown and logout proceed normally. If the account has no login password, an active blackout ends without authentication.
 
-Turning on VoiceOver during blackout requests macOS login lock. Sleep, macOS lock and user switching suspend blackout and restore display output; blackout resumes on return. Force quitting can end blackout and leave brightness low; restore it with the brightness controls. This is a personal screen-hiding utility, not a replacement for macOS login lock.
+Turning on VoiceOver during blackout requests macOS login lock. Sleep, macOS lock and user switching restore display output while suspended. If authentication is pending, the screen stays visible on return. This is a personal screen-hiding utility, not a replacement for macOS login lock.
+
+After first running this version or changing macOS builds, automatic blackout stays paused until you select **Resume Auto Blackout After macOS Setup**. Launch at login and Prevent Sleep continue normally.
 
 ### Sleep prevention
 
@@ -77,7 +79,7 @@ Existing authentication preferences move to macOS account authentication. The re
 
 시스템 권한 허용 없이 사용하는 macOS 화면 가리기·잠자기 방지 앱입니다.
 
-**2.2.0 · 빌드 18 · macOS 13 이상 · 영어 / 한국어 · MIT**
+**2.2.1 · 빌드 19 · macOS 13 이상 · 영어 / 한국어 · MIT**
 
 ### 설치
 
@@ -108,13 +110,15 @@ open /Applications/agenticnights.app
 
 기본값은 **10분 동안 사용하지 않으면 자동으로 화면 가리기**입니다. 키보드·마우스·트랙패드 입력이 있으면 대기 시간이 다시 시작됩니다. 일반적인 에이전트 입력은 대기 시간을 연장하지 않습니다. 메뉴에서 대기 시간을 고르거나 설정에서 1–1440분을 입력하세요. 잘못된 입력은 이전 값을 유지하고 오류를 표시합니다.
 
-디스플레이 감마를 0으로 만들어 화면을 가립니다. 호환되는 에이전트는 계속 화면을 캡처하고 조작할 수 있습니다. 내장 화면 등 macOS에서 밝기를 조절할 수 있는 디스플레이는 밝기도 낮춥니다. 해제하거나 일시 중지하면 저장한 색상과 밝기를 복원합니다. 그 밖의 외장 모니터 밝기는 모니터 자체 메뉴로 조절하세요. DisplayLink는 지원하지 않습니다.
+디스플레이 감마를 0으로 만들어 화면을 가립니다. 호환되는 에이전트는 계속 화면을 캡처하고 조작할 수 있습니다. 해제하거나 일시 중지하면 저장한 감마를 복원합니다. DisplayLink는 지원하지 않습니다.
 
 **클릭하면 화면 가리기를 해제합니다.** 마우스 이동·스크롤·키 입력으로는 해제하지 않습니다. 키 입력과 첫 클릭은 맨 앞 앱에 그대로 전달됩니다. 일반적인 에이전트 클릭은 무시하지만, 하드웨어 출처로 입력하는 에이전트는 사람 입력으로 판정될 수 있습니다.
 
-**화면 가리기 해제 시 Touch ID 또는 암호 요구**를 켜면 macOS 인증 창을 사용합니다. Touch ID 또는 Mac 로그인 암호로 해제합니다. 취소·실패하거나 다른 앱으로 전환하면 다시 화면을 가립니다. 인증 중에는 검은 창으로 바탕 화면을 덮으며, 에이전트 캡처에도 검은 창과 인증 창이 보입니다. 메뉴·단축키·일반 종료 요청도 같은 인증 절차를 거칩니다. 이 설정을 끌 때도 인증이 필요하며, 잠자기 방지 같은 다른 설정은 인증 없이 바꿀 수 있습니다. 시스템 종료와 로그아웃은 그대로 진행합니다. macOS가 계정을 인증할 수 없으면 이 설정을 켤 수 없습니다. 계정에 로그인 암호가 없으면 진행 중인 화면 가리기는 인증 없이 해제합니다.
+**화면 가리기 해제 시 Touch ID 또는 암호 요구**를 켜면 앱의 보호 동작에 macOS 인증이 필요합니다. 화면을 먼저 복원하고 가리는 창 없이 인증을 요청합니다. 인증이 취소되거나 인증창이 뜨지 않아도 화면은 계속 보이며, 보호 동작에는 여전히 인증이 필요합니다. macOS 확인창을 처리한 뒤 메뉴에서 **Mac 인증 다시 시도…**를 선택하세요. 보호 설정을 끌 때도 인증이 필요합니다. 시스템 종료·로그아웃은 그대로 진행합니다. 계정에 로그인 암호가 없으면 인증 없이 화면 가리기를 해제합니다.
 
-화면을 가린 동안 VoiceOver를 켜면 macOS 화면 잠금을 요청합니다. Mac 잠자기·macOS 잠금·사용자 전환 중에는 화면 가리기를 일시 중지하고 색상과 밝기를 복원하며, 돌아오면 다시 가립니다. 강제 종료하면 가림이 풀리고 밝기는 낮게 남을 수 있으므로 밝기 조절로 되돌리세요. 개인용 화면 가리기 도구이며 macOS 로그인 잠금을 대신하지 않습니다.
+화면을 가린 동안 VoiceOver를 켜면 macOS 화면 잠금을 요청합니다. 잠자기·macOS 잠금·사용자 전환 중에는 감마를 복원합니다. 인증 대기 중에는 돌아와도 다시 가리지 않습니다. 개인용 화면 가리기 도구이며 macOS 로그인 잠금을 대신하지 않습니다.
+
+이 버전을 처음 설치하거나 macOS 빌드가 바뀌면 자동 암전이 일시 정지됩니다. 설정 안내를 마친 뒤 메뉴에서 **macOS 설정 완료 후 자동 암전 재개**를 선택하세요. 로그인 시 실행과 잠자기 방지는 계속 동작합니다.
 
 ### 잠자기 방지
 

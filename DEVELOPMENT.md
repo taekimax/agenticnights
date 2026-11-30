@@ -1,6 +1,6 @@
 # Development
 
-Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.2.0 (build 18). [User guide](README.md).
+Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.2.1 (build 19). [User guide](README.md).
 
 ## Build and delivery
 
@@ -13,7 +13,7 @@ Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.2.0 (build 18). [User guide
 | `./Scripts/test-interactions.sh` | Carbon shortcut registration and offscreen English/Korean Settings behavior/layout checks |
 | `./Scripts/test-updates.py` | Opt-in real Sparkle cancel, tamper rejection, install and relaunch in isolated scratch apps; release key in Keychain required |
 | `./Scripts/prepare-release.sh release-notes.html` | Build, ZIP, generate appcast and verify the archive signature without publishing |
-| `./Scripts/test-privacy-live.sh [output-directory]` | Opt-in real gamma/backlight lifecycle checks |
+| `./Scripts/test-privacy-live.sh [output-directory]` | Opt-in real gamma lifecycle checks |
 | `./Scripts/test-privacy-live.sh [output-directory] --authentication` | Open real macOS authentication; requires a human to authenticate or cancel |
 
 Keep generated output in `.build/`. Preserve settings, translations and useful evidence. Use SSH for authenticated Git operations. The installed app root must remain owner-writable; do not change payload permissions recursively. Build, signing, installation, launch and live behavior require separate evidence. See the [current delivery record](docs/no-permission-delivery-2026-11-02.md) for PASS, FAIL and NOT RUN results; commands listed here are instructions, not a claim they were run.
@@ -27,9 +27,10 @@ All files below are under `Sources/`.
 | File | Responsibility |
 | --- | --- |
 | `DisplayBlackout.swift` | Save full gamma ramps, blacken connected displays, restore originals |
-| `DisplayBrightness.swift` | Optional DisplayServices loading, supported-display brightness capture/dimming/restoration; injectable test backend |
+| `BlackoutStartupGate.swift` | Automatic blackout gate for first or changed macOS builds |
+| `DisplayBrightness.swift` | Historical DisplayServices helper; not used by the app blackout |
 | `PhysicalClickMonitor.swift` | Global and local AppKit mouse-down monitors; source-state 1 classification; pass events through |
-| `PrivacyLockController.swift` | Blackout lifecycle, system authentication, temporary black backdrops, VoiceOver observation and macOS lock request |
+| `PrivacyLockController.swift` | Blackout lifecycle, visible authentication recovery, VoiceOver observation and macOS lock request |
 | `UserActivity.swift` | Physical-input idle duration, capped after wake/session return |
 | `Schedule.swift` | Settings decoding/migration, inactivity deadline and independent sleep-prevention deadline |
 | `SleepPrevention.swift` | Own `caffeinate -di` or `-i`, bounded by parent PID and optional remaining duration |
@@ -46,9 +47,9 @@ All files below are under `Sources/`.
 
 Gamma is the normal blackout mechanism. Global and local mouse monitors run only during active blackout and observe left/right/other button presses. Both monitors are intentional: global monitoring covers other apps, while local monitoring covers this app. Events pass through unchanged. Hardware source-state 1 requests dismissal; normal session/private-source automation does not. Movement, scrolling and keyboard events are not monitored for dismissal. The first click and all keyboard input reach the front app.
 
-Automatic blackout uses HID idle time and a one-shot timer for the remaining quiet interval. Input before the deadline causes recalculation when it fires. Wake, session return, settings changes and menu closure recalculate the wait. Settings and open menus suppress automatic blackout. No one-second polling loop remains. Display configuration changes reapply gamma and brightness immediately, then after 5 and 10 seconds; pending callbacks are cancelled during suspension or authentication.
+Automatic blackout uses HID idle time and a one-shot timer for the remaining quiet interval. Input before the deadline causes recalculation when it fires. Wake, session return, settings changes and menu closure recalculate the wait. Settings and open menus suppress automatic blackout. No one-second polling loop remains. Display configuration changes reapply gamma immediately, then after 5 and 10 seconds; pending callbacks are cancelled during suspension or authentication.
 
-`LocalAuthentication` uses `.deviceOwnerAuthentication`, allowing Touch ID or the Mac login password. Non-key, mouse-transparent black windows are installed before restoring gamma/backlight for the system dialog. Success ends blackout. Cancellation, failure, switching to another app or display reconfiguration invalidates the context and reapplies blackout. Apple system authentication agents are allowed to take focus. The previously active app is restored afterward. Dialog ordering and focus behavior still require real-device checks.
+`LocalAuthentication` uses `.deviceOwnerAuthentication`. Restore physical output before requesting authentication; no backdrop or forced activation. Cancellation, unavailability and system interruptions leave output usable and protected actions pending. Only an explicit retry requests a replacement context. One failed output restore never re-darkens another display; failed originals remain available for a bounded retry. The app does not use private zero-backlight control. Automatic blackout requires acknowledgement on a first or changed macOS build, and resumes only by explicit menu action. Sleep prevention is unaffected.
 
 While blackout is active, enabling VoiceOver requests `SACLockScreenImmediate`. Sleep, login lock and inactive sessions suspend blackout, restore display output and preserve intent for return. Ordinary Quit, Cmd-Q and SIGTERM require authentication when protected blackout is active; system shutdown/logout may proceed. Force termination remains outside this lifecycle.
 
@@ -76,7 +77,7 @@ Status records blackout/authentication state, settings, localization warnings an
 
 [KeepingYouAwake](https://github.com/newmarcel/KeepingYouAwake/blob/2be93dd7f390b23fbca934ff3b1ac03468a80077/Packages/KYASleepWakeTimer/Sources/KYASleepWakeTimer/KYASleepWakeTimer.m) informs the parent-bounded caffeinate process and finite-duration timeout.
 
-The [2.0 delivery record](docs/no-permission-delivery-2026-11-02.md) owns current evidence and pending checks. Pure click classification and injected brightness tests cannot establish physical click delivery, panel appearance or brightness restoration on hardware. The opt-in live harness reads real gamma ramps and can request system authentication; it does not establish every human scenario. Touch ID and password separately, cancellation/Cmd-Tab, VoiceOver lock, protected quit paths, monitor hot-plug, real brightness restoration, agent capture/input compatibility, both UI languages and power comparisons require individually recorded results. DisplayLink is unsupported. `Experiments/PrivacyProbe` remains historical evidence rather than a current product path.
+The [2.0 delivery record](docs/no-permission-delivery-2026-11-02.md) owns current evidence and pending checks. Pure click classification and injected brightness tests cannot establish physical click delivery, panel appearance or brightness restoration on hardware. The opt-in live harness reads real gamma ramps and can request system authentication; it does not establish every human scenario. Touch ID and password separately, cancellation/Cmd-Tab, VoiceOver lock, protected quit paths, monitor hot-plug, physical gamma restoration, agent capture/input compatibility, both UI languages and power comparisons require individually recorded results. DisplayLink is unsupported. `Experiments/PrivacyProbe` remains historical evidence rather than a current product path.
 
 Distribute [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with the app.
 

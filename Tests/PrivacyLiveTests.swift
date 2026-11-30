@@ -103,12 +103,15 @@ private final class Runner: NSObject, NSApplicationDelegate {
                 cover.onAuthenticationCancelled = { [weak self] in
                     guard let self else { return }
                     self.expect(self.cover.isCovered && !self.cover.isAuthenticating,
-                                "cancelled or failed system authentication preserves blackout intent")
-                    self.expect(self.gammaIsZero, "gamma is zero after authentication cancellation")
+                                "cancelled or failed system authentication preserves the authentication requirement")
+                    self.expect(self.cover.isYielding && self.gammaIsRestored,
+                                "authentication cancellation leaves display output usable")
                     self.finish()
                 }
                 log("MANUAL: authenticate with Touch ID/Mac password, or cancel/switch apps; the callback records only the actual resulting state")
                 cover.requestUnlock()
+                expect(cover.isYielding && gammaIsRestored,
+                       "output is restored before macOS handles authentication")
                 return
             }
             cover.suspend()
