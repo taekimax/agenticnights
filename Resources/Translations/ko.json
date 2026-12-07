@@ -34,7 +34,7 @@
   "blackout.requireAuthOffHint": "이 설정을 끌 때도 Touch ID 또는 암호가 필요합니다. 다른 설정은 인증 없이 바꿀 수 있습니다.",
   "blackout.disableAuthReason": "화면 가리기 해제 인증 끄기",
   "blackout.voiceOver": "화면을 가린 동안 VoiceOver를 켜면 Mac 화면을 잠급니다.",
-  "blackout.dim": "인증 중에도 macOS 확인창을 이용할 수 있도록 화면을 표시합니다.",
+  "blackout.dim": "인증 중에는 바탕화면을 가리고 macOS 확인창은 표시합니다.",
   "blackout.shortcut": "화면 가리기 단축키",
   "blackout.shortcutHint": "화면을 가리거나 화면 가리기를 해제합니다.",
   "sleep.title": "잠자기 방지",

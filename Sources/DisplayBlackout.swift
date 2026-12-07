@@ -71,6 +71,19 @@ final class DisplayBlackout {
         for (_, display) in displays { try backend.blacken(display) }
     }
 
+    /// Restore gamma behind the already ordered authentication backdrops.
+    /// Retain original ramps so cancellation can reapply blackout directly.
+    func illuminateAuthentication() throws {
+        guard isActive else { return }
+        for (uuid, display) in try backend.displays() {
+            guard let ramp = originals[uuid] else {
+                throw Failure(message: "Display changed during authentication setup.")
+            }
+            let result = backend.restore(ramp, display)
+            guard result == .success else { throw Self.failure("Restore", display, result) }
+        }
+    }
+
     /// Restore each connected output independently. Keep failed originals for
     /// retries; never blacken a restored display if another restore fails.
     @discardableResult

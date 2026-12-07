@@ -8,7 +8,7 @@
 
 Screen blackout and sleep prevention for macOS, without a system permission grant.
 
-**2.2.1 · build 19 · macOS 13+ · English / Korean · MIT**
+**2.2.2 · build 20 · macOS 13+ · English / Korean · MIT**
 
 ### Install
 
@@ -43,9 +43,9 @@ Blackout zeros the display gamma ramps so compatible agents can still capture an
 
 **Click to end blackout.** Mouse movement, scrolling and typing leave it in place. Keyboard input and the first click pass through to the front app. Normal synthetic agent clicks leave blackout in place; agents sending hardware-source events may be treated as human input.
 
-Enable **Require Touch ID or password to end the blackout** to use macOS authentication for protected app actions. The screen becomes usable before authentication is requested, with no covering window. If authentication is cancelled or unavailable, the screen stays visible and protected actions still require authentication. Use **Retry Mac Authentication…** from the menu after finishing any macOS dialog. Turning protection off also requires authentication. System shutdown and logout proceed normally. If the account has no login password, an active blackout ends without authentication.
+Enable **Require Touch ID or password to end the blackout** to use macOS authentication for protected app actions. During the authentication prompt, a non-interactive black backdrop hides the desktop behind macOS dialogs. Cancelling authentication returns to blackout. The app does not take focus from macOS. Turning protection off also requires authentication. System shutdown and logout proceed normally. If the account has no login password, an active blackout ends without authentication.
 
-Turning on VoiceOver during blackout requests macOS login lock. Sleep, macOS lock and user switching restore display output while suspended. If authentication is pending, the screen stays visible on return. This is a personal screen-hiding utility, not a replacement for macOS login lock.
+Turning on VoiceOver during blackout requests macOS login lock. Sleep, macOS lock and user switching restore display output while suspended. An interrupted authentication prompt is cancelled. This is a personal screen-hiding utility, not a replacement for macOS login lock.
 
 After first running this version or changing macOS builds, automatic blackout stays paused until you select **Resume Auto Blackout After macOS Setup**. Launch at login and Prevent Sleep continue normally.
 
@@ -79,7 +79,7 @@ Existing authentication preferences move to macOS account authentication. The re
 
 시스템 권한 허용 없이 사용하는 macOS 화면 가리기·잠자기 방지 앱입니다.
 
-**2.2.1 · 빌드 19 · macOS 13 이상 · 영어 / 한국어 · MIT**
+**2.2.2 · 빌드 20 · macOS 13 이상 · 영어 / 한국어 · MIT**
 
 ### 설치
 
@@ -114,9 +114,9 @@ open /Applications/agenticnights.app
 
 **클릭하면 화면 가리기를 해제합니다.** 마우스 이동·스크롤·키 입력으로는 해제하지 않습니다. 키 입력과 첫 클릭은 맨 앞 앱에 그대로 전달됩니다. 일반적인 에이전트 클릭은 무시하지만, 하드웨어 출처로 입력하는 에이전트는 사람 입력으로 판정될 수 있습니다.
 
-**화면 가리기 해제 시 Touch ID 또는 암호 요구**를 켜면 앱의 보호 동작에 macOS 인증이 필요합니다. 화면을 먼저 복원하고 가리는 창 없이 인증을 요청합니다. 인증이 취소되거나 인증창이 뜨지 않아도 화면은 계속 보이며, 보호 동작에는 여전히 인증이 필요합니다. macOS 확인창을 처리한 뒤 메뉴에서 **Mac 인증 다시 시도…**를 선택하세요. 보호 설정을 끌 때도 인증이 필요합니다. 시스템 종료·로그아웃은 그대로 진행합니다. 계정에 로그인 암호가 없으면 인증 없이 화면 가리기를 해제합니다.
+**화면 가리기 해제 시 Touch ID 또는 암호 요구**를 켜면 앱의 보호 동작에 macOS 인증이 필요합니다. 인증 중에는 macOS 확인창 뒤에 입력을 가로채지 않는 검은 배경을 표시합니다. 인증을 취소하면 다시 화면을 가립니다. 앱은 macOS 확인창의 입력을 빼앗지 않습니다. 보호 설정을 끌 때도 인증이 필요합니다. 시스템 종료·로그아웃은 그대로 진행합니다. 계정에 로그인 암호가 없으면 인증 없이 화면 가리기를 해제합니다.
 
-화면을 가린 동안 VoiceOver를 켜면 macOS 화면 잠금을 요청합니다. 잠자기·macOS 잠금·사용자 전환 중에는 감마를 복원합니다. 인증 대기 중에는 돌아와도 다시 가리지 않습니다. 개인용 화면 가리기 도구이며 macOS 로그인 잠금을 대신하지 않습니다.
+화면을 가린 동안 VoiceOver를 켜면 macOS 화면 잠금을 요청합니다. 잠자기·macOS 잠금·사용자 전환 중에는 감마를 복원합니다. 진행 중이던 인증은 취소됩니다. 개인용 화면 가리기 도구이며 macOS 로그인 잠금을 대신하지 않습니다.
 
 이 버전을 처음 설치하거나 macOS 빌드가 바뀌면 자동 암전이 일시 정지됩니다. 설정 안내를 마친 뒤 메뉴에서 **macOS 설정 완료 후 자동 암전 재개**를 선택하세요. 로그인 시 실행과 잠자기 방지는 계속 동작합니다.
 

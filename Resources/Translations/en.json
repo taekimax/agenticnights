@@ -34,7 +34,7 @@
   "blackout.requireAuthOffHint": "Turning this off also requires Touch ID or your password. Other settings change without authentication.",
   "blackout.disableAuthReason": "turn off authentication for ending the blackout",
   "blackout.voiceOver": "Turning on VoiceOver during a blackout locks your Mac.",
-  "blackout.dim": "During authentication, the screen stays available for macOS dialogs.",
+  "blackout.dim": "During authentication, the desktop stays hidden behind macOS dialogs.",
   "blackout.shortcut": "Blackout shortcut",
   "blackout.shortcutHint": "Blacks out the screen or ends the blackout.",
   "sleep.title": "Sleep Prevention",

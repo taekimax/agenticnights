@@ -1,6 +1,6 @@
 # Development
 
-Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.2.1 (build 19). [User guide](README.md).
+Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.2.2 (build 20). [User guide](README.md).
 
 ## Build and delivery
 
@@ -49,7 +49,7 @@ Gamma is the normal blackout mechanism. Global and local mouse monitors run only
 
 Automatic blackout uses HID idle time and a one-shot timer for the remaining quiet interval. Input before the deadline causes recalculation when it fires. Wake, session return, settings changes and menu closure recalculate the wait. Settings and open menus suppress automatic blackout. No one-second polling loop remains. Display configuration changes reapply gamma immediately, then after 5 and 10 seconds; pending callbacks are cancelled during suspension or authentication.
 
-`LocalAuthentication` uses `.deviceOwnerAuthentication`. Restore physical output before requesting authentication; no backdrop or forced activation. Cancellation, unavailability and system interruptions leave output usable and protected actions pending. Only an explicit retry requests a replacement context. One failed output restore never re-darkens another display; failed originals remain available for a bounded retry. The app does not use private zero-backlight control. Automatic blackout requires acknowledgement on a first or changed macOS build, and resumes only by explicit menu action. Sleep prevention is unaffected.
+`LocalAuthentication` uses `.deviceOwnerAuthentication`. Normal protected dismissal orders black, non-key, mouse-transparent backdrops at floating-window level before temporarily restoring the gamma ramps. It does not activate the app or use the former screen-saver window level. Success removes the backdrops and ends blackout; cancellation re-blacks before removing them. Display layout changes cancel an in-flight prompt. Sleep, session switching and macOS Lock Screen remove the app's backdrops so the system retains control. Graphics recovery retains a separate usable-output path. Automatic blackout still requires acknowledgement on a first or changed macOS build; sleep prevention is unaffected.
 
 While blackout is active, enabling VoiceOver requests `SACLockScreenImmediate`. Sleep, login lock and inactive sessions suspend blackout, restore display output and preserve intent for return. Ordinary Quit, Cmd-Q and SIGTERM require authentication when protected blackout is active; system shutdown/logout may proceed. Force termination remains outside this lifecycle.
 

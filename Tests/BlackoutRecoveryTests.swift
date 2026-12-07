@@ -35,5 +35,24 @@ struct BlackoutRecoveryTests {
         failFirst = false
         precondition(cover.end().isEmpty && restored == [1, 2, 1])
         print("PASS: restore all displays independently and retry only failed originals")
+        // Authentication needs its gamma back temporarily, not a teardown.
+        // A cancellation must re-blacken without treating the temporary ramp
+        // as a new original; a failed restore must also retain that original.
+        blackened.removeAll()
+        restored.removeAll()
+        try cover.begin()
+        try cover.illuminateAuthentication()
+        precondition(cover.isActive && restored == [1, 2])
+        try cover.refresh()
+        precondition(blackened == [1, 2, 1, 2])
+        failFirst = true
+        do {
+            try cover.illuminateAuthentication()
+            preconditionFailure("expected the restore error")
+        } catch is DisplayBlackout.Failure {}
+        try cover.refresh()
+        failFirst = false
+        precondition(cover.end().isEmpty && restored == [1, 2, 1, 1, 2])
+        print("PASS: prompt illumination retains originals across cancellation and a restore error")
     }
 }

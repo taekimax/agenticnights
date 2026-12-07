@@ -96,7 +96,7 @@ private final class Runner: NSObject, NSApplicationDelegate {
             if authentication {
                 cover.onUnlock = { [weak self] in
                     guard let self else { return }
-                    self.expect(!self.cover.isCovered && !self.cover.isAuthenticating,
+                    self.expect(!self.cover.isCovered && !self.cover.isAuthenticating && !self.cover.hasAuthenticationBackdrop,
                                 "real LocalAuthentication success ends blackout")
                     self.finish()
                 }
@@ -104,14 +104,14 @@ private final class Runner: NSObject, NSApplicationDelegate {
                     guard let self else { return }
                     self.expect(self.cover.isCovered && !self.cover.isAuthenticating,
                                 "cancelled or failed system authentication preserves the authentication requirement")
-                    self.expect(self.cover.isYielding && self.gammaIsRestored,
-                                "authentication cancellation leaves display output usable")
+                    self.expect(!self.cover.isYielding && !self.cover.hasAuthenticationBackdrop && self.gammaIsZero,
+                                "authentication cancellation re-blacks the display and removes the backdrop")
                     self.finish()
                 }
                 log("MANUAL: authenticate with Touch ID/Mac password, or cancel/switch apps; the callback records only the actual resulting state")
                 cover.requestUnlock()
-                expect(cover.isYielding && gammaIsRestored,
-                       "output is restored before macOS handles authentication")
+                expect(cover.isAuthenticating && cover.hasAuthenticationBackdrop && !cover.isYielding && gammaIsRestored,
+                       "output is restored behind the backdrop during macOS authentication")
                 return
             }
             cover.suspend()

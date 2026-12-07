@@ -1,11 +1,13 @@
 import AppKit
 import LocalAuthentication
+import QuartzCore
 
 /// Hides physical display output while keeping the desktop available to agents.
 /// All lifecycle methods and callbacks run on the main thread.
 final class PrivacyLockController {
     private let blackout = DisplayBlackout()
     private let input = PhysicalClickMonitor()
+    private var backdrops: [AuthenticationBackdrop] = []
     private var context: LAContext?
     private var authenticationGeneration = 0
     private var voiceOverObservation: NSKeyValueObservation?
@@ -19,6 +21,7 @@ final class PrivacyLockController {
     private(set) var isAuthenticating = false
     private(set) var isYielding = false
     var isDisplayCovered: Bool { isCovered && !suspended && !isYielding }
+    var hasAuthenticationBackdrop: Bool { !backdrops.isEmpty }
     var isLocked: Bool { isCovered && authenticationRequired }
     var onPhysicalClick: ((NSEvent) -> Void)?
     var onChange: (() -> Void)?
@@ -51,15 +54,6 @@ final class PrivacyLockController {
             _ = invalidateAuthentication()
         }
         guard authenticationRequired else { shutdown(); onUnlock?(); return }
-        if !isYielding {
-            isYielding = true
-            cancelRefreshes()
-            stopObservingVoiceOver()
-            input.stop()
-        }
-        restoreOutput(retry: true)
-        // Do not take focus or place any window over macOS. If another system
-        // dialog already owns input, it must remain usable while auth is pending.
         let authentication = LAContext()
         var error: NSError?
         guard authentication.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
@@ -69,8 +63,7 @@ final class PrivacyLockController {
                 shutdown()
                 onUnlock?()
             } else {
-                onAuthenticationCancelled?()
-                onChange?()
+                cancelAuthentication()
             }
             onError?(message)
             return
@@ -79,6 +72,18 @@ final class PrivacyLockController {
         let generation = authenticationGeneration
         context = authentication
         isAuthenticating = true
+        if !isYielding && backdrops.isEmpty {
+            do {
+                try showAuthenticationBackdrops()
+                try blackout.illuminateAuthentication()
+            } catch {
+                cancelAuthentication()
+                onError?(error.localizedDescription)
+                return
+            }
+        }
+        // Do not take focus. The backdrop sits below system dialogs and does
+        // not participate in input; LocalAuthentication owns its own UI.
         onChange?()
         authentication.evaluatePolicy(.deviceOwnerAuthentication,
                                       localizedReason: tr("blackout.authReason")) { [weak self] success, _ in
@@ -89,9 +94,7 @@ final class PrivacyLockController {
                     self.shutdown()
                     self.onUnlock?()
                 } else {
-                    _ = self.invalidateAuthentication()
-                    self.onAuthenticationCancelled?()
-                    self.onChange?()
+                    self.cancelAuthentication()
                 }
             }
         }
@@ -111,11 +114,13 @@ final class PrivacyLockController {
         error?.domain == LAErrorDomain && error?.code == LAError.Code.passcodeNotSet.rawValue
     }
 
-    /// Reconcile outputs only while actively blacked out. During authentication
-    /// or an interruption, a display change must never darken the screen.
+    /// Cancel authentication before reconciling changed screens; the previous
+    /// backdrops no longer describe the active display layout.
     func refreshScreens() {
         guard isCovered, !suspended else { return }
         if isYielding { restoreOutput(retry: false); return }
+        if isAuthenticating { cancelAuthentication() }
+        guard isDisplayCovered else { return }
         cancelRefreshes()
         refreshDisplays()
         guard isCovered, !suspended else { return }
@@ -141,6 +146,7 @@ final class PrivacyLockController {
         stopObservingVoiceOver()
         input.stop()
         restoreOutput(retry: false)
+        removeAuthenticationBackdrops()
         if wasAuthenticating { onAuthenticationCancelled?() }
         onChange?()
     }
@@ -178,7 +184,47 @@ final class PrivacyLockController {
         suspended = false
         isYielding = false
         restoreOutput(retry: false)
+        removeAuthenticationBackdrops()
         onChange?()
+    }
+
+    private func cancelAuthentication() {
+        _ = invalidateAuthentication()
+        if !backdrops.isEmpty && isDisplayCovered {
+            do { try blackout.refresh() }
+            catch { handleFailure(error.localizedDescription) }
+        }
+        removeAuthenticationBackdrops()
+        onAuthenticationCancelled?()
+        onChange?()
+    }
+
+    private func showAuthenticationBackdrops() throws {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else {
+            throw DisplayBlackout.Failure(message: "No screen is available for authentication.")
+        }
+        cancelRefreshes()
+        backdrops = screens.map { screen in
+            let window = AuthenticationBackdrop(contentRect: screen.frame, styleMask: .borderless,
+                                                 backing: .buffered, defer: false)
+            window.level = .floating
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+            window.backgroundColor = .black
+            window.isOpaque = true
+            window.hasShadow = false
+            window.ignoresMouseEvents = true
+            window.isReleasedWhenClosed = false
+            window.orderFrontRegardless()
+            window.displayIfNeeded()
+            return window
+        }
+        CATransaction.flush()
+    }
+
+    private func removeAuthenticationBackdrops() {
+        backdrops.forEach { $0.orderOut(nil); $0.close() }
+        backdrops.removeAll()
     }
 
     private func restoreOutput(retry: Bool) {
@@ -227,7 +273,7 @@ final class PrivacyLockController {
     }
 
     private func refreshDisplays() {
-        guard isDisplayCovered else { return }
+        guard isDisplayCovered, !isAuthenticating else { return }
         do { try blackout.refresh() }
         catch { handleFailure(error.localizedDescription) }
     }
@@ -272,5 +318,11 @@ final class PrivacyLockController {
         voiceOverObservation?.invalidate()
         input.stop()
         blackout.end()
+        backdrops.forEach { $0.close() }
     }
+}
+
+private final class AuthenticationBackdrop: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
