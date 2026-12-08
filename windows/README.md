@@ -1,4 +1,4 @@
-# Agentic Nights for Windows 0.3
+# Agentic Nights for Windows 0.4
 
 Native per-user WinForms companion. On mains power it requests idle-sleep
 prevention. Windows keeps control over lock, authentication, lid, forced sleep,
@@ -7,7 +7,15 @@ Windows lock. Do not use display dimming as a replacement for Win+L.
 
 The built-in panel dims after 15 idle minutes by default, matching the current
 Jessie Mac configuration. The tray offers delay presets, an auto-dim switch,
-restore, Windows lock, and exit. Left-click dims; right-click opens the menu.
+restore, Windows lock, and exit. Left-click or Ctrl+Alt+Win+B dims; when already
+dimmed the same action requests Windows lock. Right-click opens the menu.
+
+For normal restoration, the app waits for the genuine Windows session-lock
+notification before raising brightness, so the native sign-in screen can be
+seen; unlock via Windows Hello fingerprint or the existing Windows fallback.
+Automatic dimming is paused while the session is locked and restarts its delay
+after unlock. If the lock request is refused, use Win+L. The app does not
+enroll, capture, store or verify credentials.
 The user can also raise brightness with the normal Windows brightness control.
 The original level is recorded before dimming; on restore, a changed level chosen
 by the user is left intact. There is no gamma modification or password storage.
@@ -31,3 +39,8 @@ minimum-to-original brightness round trip. Only run the brightness test on a
 supported active internal panel when a transient adjustment is safe.
 
 Verified on Windows 11: native power request acquire/release, icon extraction, and panel minimum/original brightness round trip.
+
+Recovery: the current-user Startup shortcut has been tested by launching it
+after the process was stopped. Windows sign-in is still required after a cold
+start or update reboot; the app does not provide unattended pre-login access.
+A real fingerprint and reboot were not exercised in the remote installation.

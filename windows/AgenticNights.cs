@@ -7,11 +7,12 @@ using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32.SafeHandles;
+using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Agentic Nights for Windows")]
 [assembly: System.Reflection.AssemblyProduct("Agentic Nights")]
-[assembly: System.Reflection.AssemblyFileVersion("0.3.0.0")]
-[assembly: System.Reflection.AssemblyVersion("0.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.4.0.0")]
 
 namespace AgenticNights {
     internal sealed class PowerRequest : IDisposable {
@@ -134,6 +135,39 @@ namespace AgenticNights {
         }
     }
 
+
+    internal sealed class NightShortcut : NativeWindow, IDisposable {
+        [DllImport("user32.dll", SetLastError=true)]
+        private static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint key);
+        [DllImport("user32.dll")]
+        private static extern bool UnregisterHotKey(IntPtr h, int id);
+        private const int HotKeyMessage=0x0312, ShortcutId=7071;
+        private readonly Action action;
+        public bool Registered { get; private set; }
+        public NightShortcut(Action callback) {
+            action=callback;
+            CreateHandle(new CreateParams { Caption="Agentic Nights hotkey", Parent=new IntPtr(-3) });
+            Registered=RegisterHotKey(Handle,ShortcutId,0x400b,0x42); // Ctrl+Alt+Win+B, no repeat
+        }
+        protected override void WndProc(ref Message m) {
+            if(m.Msg==HotKeyMessage && m.WParam.ToInt32()==ShortcutId) { action(); return; }
+            base.WndProc(ref m);
+        }
+        public void Dispose() {
+            if(Registered)UnregisterHotKey(Handle,ShortcutId);
+            DestroyHandle();
+        }
+    }
+    internal sealed class SessionState {
+        public bool Locked { get; private set; }
+        public bool Update(SessionSwitchReason reason) {
+            if(reason==SessionSwitchReason.SessionLock) Locked=true;
+            else if(reason==SessionSwitchReason.SessionUnlock) Locked=false;
+            else return false;
+            return true;
+        }
+        public bool MayAutoDim { get { return !Locked; } }
+    }
     internal sealed class Tray : ApplicationContext {
         private readonly PowerRequest request = new PowerRequest();
         private readonly NotifyIcon icon;
@@ -144,6 +178,10 @@ namespace AgenticNights {
         private int intervalMinutes = 15;
         private DateTime dimAfter;
         private Icon trayImage;
+        private readonly SessionState session = new SessionState();
+        private readonly Control eventSink;
+        private readonly NightShortcut hotkey;
+        private bool exitAfterLock;
         private const string NoDim = "auto-dim-off";
         private string panelError = "";
         private string previous;
@@ -176,7 +214,7 @@ namespace AgenticNights {
                 if (autoDim) File.Delete(noDim); else File.WriteAllText(noDim,"");
                 automatic.Checked = autoDim;
                 dimAfter = DateTime.UtcNow.AddMinutes(intervalMinutes);
-                if (!autoDim) SetPanel(false);
+                if (!autoDim && Panel.Dimmed) RequestNativeLock();
                 Apply();
             };
             menu.Items.Add(automatic);
@@ -197,22 +235,56 @@ namespace AgenticNights {
             }
             menu.Items.Add(intervalMenu);
             menu.Items.Add("Dim built-in panel now", null, delegate { SetPanel(true); Apply(); });
-            menu.Items.Add("Restore brightness", null, delegate { SetPanel(false); Apply(); });
-            menu.Items.Add("Lock Windows now", null, delegate {
-                if (!LockWorkStation())
-                    MessageBox.Show("Windows did not accept the lock request.", "Agentic Nights");
+            menu.Items.Add("Restore with Windows sign-in", null, delegate { if (Panel.Dimmed) RequestNativeLock(); });
+            menu.Items.Add("Lock Windows now", null, delegate { RequestNativeLock(); });
+            menu.Items.Add("Exit (release sleep prevention)", null, delegate {
+                if (Panel.Dimmed && !session.Locked) { exitAfterLock = true; if (!RequestNativeLock()) exitAfterLock=false; }
+                else ExitThread();
             });
-            menu.Items.Add("Exit (release sleep prevention)", null, delegate { ExitThread(); });
             trayImage = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             icon = new NotifyIcon { Icon = trayImage ?? SystemIcons.Application, ContextMenuStrip = menu };
             icon.MouseClick += delegate(object sender, MouseEventArgs e) {
-                if (e.Button == MouseButtons.Left) { SetPanel(true); Apply(); }
+                if (e.Button == MouseButtons.Left) ToggleDim();
             };
+            eventSink=new Control();
+            var hwnd=eventSink.Handle;
+            hotkey=new NightShortcut(ToggleDim);
+            SystemEvents.SessionSwitch += OnSessionSwitch;
             Apply();
             icon.Visible = true;
             timer = new System.Windows.Forms.Timer { Interval = 4000 };
             timer.Tick += delegate { Apply(); };
             timer.Start();
+        }
+
+        private void ToggleDim() {
+            if (session.Locked) return;
+            if (Panel.Dimmed) RequestNativeLock();
+            else { SetPanel(true); Apply(); }
+        }
+
+        private bool RequestNativeLock() {
+            if (LockWorkStation()) return true;
+            // Failure must never brighten the unlocked desktop.
+            icon.ShowBalloonTip(3500,"Agentic Nights","Windows did not accept the lock request. Use Win+L.",ToolTipIcon.Warning);
+            return false;
+        }
+
+        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e) {
+            if (e.Reason != SessionSwitchReason.SessionLock && e.Reason != SessionSwitchReason.SessionUnlock) return;
+            if (eventSink.IsDisposed) return;
+            try {
+                eventSink.BeginInvoke((Action)delegate {
+                    if (!session.Update(e.Reason)) return;
+                    // Only the real Windows lock event authorizes restoration to show the
+                    // native sign-in screen. LockWorkStation returning true is not enough.
+                    if (session.Locked) {
+                        if (Panel.Dimmed) SetPanel(false);
+                        if (exitAfterLock) ExitThread();
+                    } else dimAfter=DateTime.UtcNow.AddMinutes(intervalMinutes);
+                    if (!exitAfterLock) Apply();
+                });
+            } catch (InvalidOperationException) { }
         }
 
         private void SetPanel(bool dim) {
@@ -230,14 +302,17 @@ namespace AgenticNights {
             try { request.Set(policy && line == PowerLineStatus.Online); }
             catch (Exception ex) { detail = "; power API error=" + ex.GetType().Name; }
             if (Panel.Dimmed && line != PowerLineStatus.Online) SetPanel(false);
-            else if (autoDim && policy && !Panel.Dimmed && line == PowerLineStatus.Online && DateTime.UtcNow >= dimAfter && Panel.IdleFor(intervalMinutes)) SetPanel(true);
+            else if (session.MayAutoDim && autoDim && policy && !Panel.Dimmed && line == PowerLineStatus.Online && DateTime.UtcNow >= dimAfter && Panel.IdleFor(intervalMinutes)) SetPanel(true);
             toggle.Checked = policy;
             icon.Text = request.Enabled ? "Agentic Nights: awake on AC" : "Agentic Nights: sleep prevention off";
-            string current = "ac=" + line + "; enabled=" + request.Enabled + "; preference=" + policy + "; idleMinutes=" + intervalMinutes + "; dimmed=" + Panel.Dimmed + "; panelError=" + panelError + detail;
+            string current = "ac=" + line + "; enabled=" + request.Enabled + "; preference=" + policy + "; lock=" + session.Locked + "; hotkey=" + hotkey.Registered + "; idleMinutes=" + intervalMinutes + "; dimmed=" + Panel.Dimmed + "; panelError=" + panelError + detail;
             if (current != previous) { Program.Record("running", current); previous = current; }
         }
 
         protected override void ExitThreadCore() {
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
+            hotkey.Dispose();
+            eventSink.Dispose();
             timer.Stop();
             timer.Dispose();
             icon.Visible = false;
@@ -264,6 +339,13 @@ namespace AgenticNights {
         }
         [STAThread]
         private static int Main(string[] args) {
+            if (args.Length == 1 && args[0] == "--session-test") {
+                var session = new SessionState();
+                if (!session.MayAutoDim || session.Update(SessionSwitchReason.RemoteConnect)) return 31;
+                if (!session.Update(SessionSwitchReason.SessionLock) || !session.Locked || session.MayAutoDim) return 32;
+                if (!session.Update(SessionSwitchReason.SessionUnlock) || session.Locked || !session.MayAutoDim) return 33;
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--icon-test") {
                 using (var visual = Icon.ExtractAssociatedIcon(Application.ExecutablePath)) return visual != null && visual.Width >= 16 ? 0 : 20;
             }
