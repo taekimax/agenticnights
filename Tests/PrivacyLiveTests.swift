@@ -115,10 +115,11 @@ private final class Runner: NSObject, NSApplicationDelegate {
                 return
             }
             cover.suspend()
-            expect(cover.isCovered && !cover.isLocked && gammaIsRestored,
-                   "ordinary blackout suspension retains intent and restores gamma")
+            expect(!cover.isCovered && !cover.isLocked && gammaIsRestored,
+                   "ordinary blackout suspension ends cover and restores gamma")
             cover.resume()
-            expect(cover.isCovered && gammaIsZero, "resume reapplies ordinary blackout")
+            expect(!cover.isCovered && gammaIsRestored, "resume leaves output restored")
+            try cover.start(requireAuthentication: false)
             cover.refreshScreens()
             await pause()
             expect(gammaIsZero, "display refresh preserves blackout")

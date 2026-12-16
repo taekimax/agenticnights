@@ -21,11 +21,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsWindow: SettingsWindow?
     private var updates: AppUpdater!
     private var observers: [NSObjectProtocol] = []
-    private var sessionActive = true
-    private var sleeping = false
-    private var displaySleeping = false
+    private let power = PowerSource()
+    private var handoff = LowBatteryHandoff()
+    private var lockRetry: Timer?
+    private var lockCheck: Timer?
+    private var lockError = false
+    private var session = SessionPolicy()
+    private var externalOnly = false
     private var menuIsOpen = false
-    private var screenLocked = false
     private var systemTerminating = false
     private var quitAfterUnlock = false
     private var terminating = false
@@ -35,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsAuthentication: LAContext?
     private let statusURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/agenticnights/status.json")
-    private var sessionAvailable: Bool { sessionActive && !sleeping && !displaySleeping && !screenLocked }
+    private var sessionAvailable: Bool { session.available && !systemTerminating }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         signal(SIGTERM, SIG_IGN)
@@ -66,10 +69,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         privacy.onChange = { [weak self] in self?.refreshStatus() }
         privacy.onError = { [weak self] error in
-            self?.privacyError = error
+            if self?.privacy.needsRestore == false { self?.privacyError = error }
             self?.log.error("Blackout: \(error, privacy: .public)")
             self?.refreshStatus()
         }
+        privacy.onVoiceOverLock = { [weak self] in self?.requestNativeLock() }
         privacy.onAuthenticationCancelled = { [weak self] in self?.quitAfterUnlock = false }
         privacy.onUnlock = { [weak self] in
             guard let self, !self.terminating else { return }
@@ -88,9 +92,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updates.onChange = { [weak self] in self?.updateState() }
         observeSystem()
-        updateState()
+        power.onChange = { [weak self] in self?.updateState() }
+        sleepPrevention.onExit = { [weak self] in self?.updateState() }
+        power.start()
+        externalOnly = PowerSource.externalOnly()
+        sessionEvent(.initialize)
         updates.start()
-        if firstLaunch { showSettings() }
+        if firstLaunch && sessionAvailable { showSettings() }
     }
 
     @objc private func iconClicked(_ button: NSStatusBarButton) {
@@ -143,40 +151,110 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }; body(self)
             })
         }
-        observe(NSWorkspace.willSleepNotification) { $0.sleeping = true; $0.suspend() }
-        observe(NSWorkspace.screensDidSleepNotification) { $0.displaySleeping = true; $0.suspend() }
-        observe(NSWorkspace.didWakeNotification) { $0.sleeping = false; $0.returnToSession() }
-        observe(NSWorkspace.screensDidWakeNotification) { $0.displaySleeping = false; $0.returnToSession() }
-        observe(NSWorkspace.sessionDidResignActiveNotification) { $0.sessionActive = false; $0.suspend() }
-        observe(NSWorkspace.sessionDidBecomeActiveNotification) { $0.sessionActive = true; $0.returnToSession() }
-        observe(NSWorkspace.willPowerOffNotification) { $0.systemTerminating = true }
+        observe(NSWorkspace.willSleepNotification) { $0.sessionEvent(.sleep) }
+        observe(NSWorkspace.screensDidSleepNotification) { $0.sessionEvent(.displaySleep) }
+        observe(NSWorkspace.didWakeNotification) { $0.sessionEvent(.wake) }
+        observe(NSWorkspace.screensDidWakeNotification) { $0.sessionEvent(.displayWake) }
+        observe(NSWorkspace.sessionDidResignActiveNotification) { $0.sessionEvent(.resign) }
+        observe(NSWorkspace.sessionDidBecomeActiveNotification) { $0.sessionEvent(.activate) }
+        observe(NSWorkspace.willPowerOffNotification) {
+            $0.systemTerminating = true
+            $0.sessionEvent(.sleep)
+        }
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.privacy.refreshScreens()
+                guard let self, !self.terminating else { return }
+                self.externalOnly = PowerSource.externalOnly()
+                self.sessionEvent(.reconcile)
+                self.privacy.retryRestore()
+                if self.sessionAvailable { self.privacy.refreshScreens() }
             })
         let distributed = DistributedNotificationCenter.default()
         observers.append(distributed.addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"),
-            object: nil, queue: .main) { [weak self] _ in self?.screenLocked = true; self?.suspend() })
+            object: nil, queue: .main) { [weak self] _ in self?.sessionEvent(.lockNotice) })
         observers.append(distributed.addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"),
-            object: nil, queue: .main) { [weak self] _ in self?.screenLocked = false; self?.returnToSession() })
+            object: nil, queue: .main) { [weak self] _ in self?.sessionEvent(.unlockNotice) })
         observers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name.NSSystemClockDidChange,
-            object: nil, queue: .main) { [weak self] _ in self?.updateState() })
+            object: nil, queue: .main) { [weak self] _ in
+                if self?.settings.awake.timerEnabled == true { self?.sleepPrevention.stop() }
+                self?.updateState()
+            })
     }
 
-    private func suspend() {
-        idleTimer?.invalidate(); idleTimer = nil
-        privacy.suspend()
-        schedule.reset()
-        // Sleep prevention and its deadline are independent of blackout/session state.
-        updateAwake(now: Date())
+    private func sessionEvent(_ event: SessionPolicy.Event) {
+        guard !terminating else { return }
+        let console = ConsoleState.current()
+        let action = session.receive(event, console: console,
+            stamp: event == .wake || event == .initialize ? SessionPolicy.lastWake() : nil)
+        if action == .suspend || action == .clear || action == .clearAndResume {
+            idleTimer?.invalidate()
+            idleTimer = nil
+            quitAfterUnlock = false
+            dismissalMouseNumber = nil
+            settingsAuthentication?.invalidate()
+            settingsAuthentication = nil
+            lockCheck?.invalidate()
+            lockCheck = nil
+            if action == .suspend { privacy.suspend() }
+            else {
+                handoff.cancel()
+                privacyError = nil
+                privacy.shutdown()
+            }
+            schedule.reset()
+        }
+        if action == .resume || action == .clearAndResume {
+            externalOnly = PowerSource.externalOnly()
+            schedule.reset()
+            userActivity.reset()
+            privacy.retryRestore()
+            privacy.resume()
+        }
+        // Don't retry after a fast native sign-in. Without corroboration
+        // the app's own protection is still pending.
+        if event == .lockNotice { handoff.cancel() }
+        if (event == .lockNotice && console != .locked) ||
+           (event == .unlockNotice && console != .open) { checkLockSoon() }
+        updateState()
+    }
+
+    private func checkLockSoon() {
+        lockCheck?.invalidate()
+        let timer = Timer(timeInterval: 0.5, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.lockCheck = nil
+            self.sessionEvent(.reconcile)
+        }
+        lockCheck = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func requestNativeLock() {
+        guard sessionAvailable, !terminating, privacy.isCovered else { return }
+        let result = NativeLock.request()
+        lockError = result != .accepted
+        if result == .accepted { checkLockSoon() }
+        if result == .unavailable { handoff.cancel() }
         refreshStatus()
     }
 
-    private func returnToSession() {
-        schedule.reset()
-        userActivity.reset()
-        if sessionAvailable { privacy.resume() }
-        updateState()
+    private func reconcileHandoff() {
+        guard handoff.pending, sessionAvailable else {
+            lockRetry?.invalidate()
+            lockRetry = nil
+            if !privacy.isCovered { lockError = false }
+            return
+        }
+        guard lockRetry == nil else { return }
+        // Windows 0.10 also throttles accepted requests lacking confirmation.
+        let retry = Timer(timeInterval: 30, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.lockRetry = nil
+            self.sessionEvent(.reconcile)
+        }
+        lockRetry = retry
+        RunLoop.main.add(retry, forMode: .common)
+        requestNativeLock()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -208,8 +286,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let previous = settings.awake
         let active = settings.awake.update(at: now)
         if settings.awake != previous { persistSettings() }
-        if active { sleepPrevention.start(settings: settings.awake, now: now) }
-        else { sleepPrevention.stop() }
+        handoff.observe(power.sample(), protected: privacy.isLocked)
+        let mode = AssertionMode.desired(awake: active, supply: handoff.supply,
+            sleeping: session.sleeping || systemTerminating, available: sessionAvailable,
+            externalOnly: externalOnly, keepDisplay: settings.awake.keepDisplayOn)
+        if mode == .off { sleepPrevention.stop() }
+        else {
+            var effective = settings.awake
+            effective.keepDisplayOn = mode == .systemAndDisplay
+            sleepPrevention.start(settings: effective, now: now)
+        }
+        reconcileHandoff()
         if let deadline = settings.awake.expiresAt {
             let delay = max(0.01, deadline.timeIntervalSince(now))
             let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.updateState() }
@@ -220,24 +307,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var coverStatusText: String {
+        if privacy.needsRestore { return tr("status.restorePending") }
+        if lockError { return tr("error.lock") }
+        if handoff.pending { return tr("status.lockPending") }
         if let privacyError { return tr("error.blackout", ["error": privacyError]) }
         if privacy.isYielding { return tr("status.authenticationPending") }
         if settings.enabled && startupGate.isPaused && !privacy.isCovered { return tr("status.startupPaused") }
         return tr(privacy.isDisplayCovered ? "status.blackedOut" : (settings.enabled ? "menu.autoBlackout" : "status.off"))
     }
 
-    private var awakeStatusText: String {
-        if !settings.awake.enabled { return tr("status.off") }
-        if let error = sleepPrevention.lastError { return error }
-        if let deadline = settings.awake.expiresAt {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: Localization.shared.language)
-            formatter.timeStyle = .short
-            formatter.dateStyle = .none
-            let key = Calendar.current.isDateInTomorrow(deadline) ? "status.onUntilTomorrow" : "status.onUntil"
-            return tr(key, ["time": formatter.string(from: deadline)])
+    private var supplyText: String {
+        switch handoff.supply {
+        case .ac: return tr("power.ac")
+        case .battery(let value): return tr("power.battery", ["percent": String(value)])
+        case .unknown: return tr("power.unknown")
         }
-        return tr("status.onNoLimit")
+    }
+
+    private var awakeStatusText: String {
+        var parts = [supplyText]
+        if !settings.awake.enabled { parts.append(tr("status.off")) }
+        else {
+            if !handoff.supply.permitsPrevention || session.sleeping { parts.append(tr("power.paused")) }
+            else if let error = sleepPrevention.lastError { parts.append(error) }
+            else if !sleepPrevention.isRunning { parts.append(tr("power.starting")) }
+            else { parts.append(tr(sleepPrevention.holdsDisplay ? "power.active" : "power.systemOnly")) }
+            if let deadline = settings.awake.expiresAt {
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: Localization.shared.language)
+                formatter.timeStyle = .short
+                formatter.dateStyle = Calendar.current.isDateInToday(deadline) ? .none : .short
+                parts.append(tr("power.ends", ["time": formatter.string(from: deadline)]))
+            } else { parts.append(tr("menu.noLimit")) }
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func refreshStatus() {
@@ -248,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.appearsDisabled = !enabled
         button.toolTip = coverStatusText + "\n" + tr("sleep.title") + ": " + awakeStatusText + "\n" + tr("icon.hint")
         button.setAccessibilityLabel("agenticnights")
+        settingsWindow?.externalOnly = externalOnly
         settingsWindow?.updateStatus(awakeStatusText, settings: settings)
         writeStatus()
     }
@@ -260,11 +364,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let checked { item.state = checked ? .on : .off }
             return item
         }
+        func heading(_ key: String) {
+            let item = add(key, nil)
+            item.isEnabled = false
+            item.attributedTitle = NSAttributedString(string: tr(key),
+                attributes: [.font: NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)])
+        }
+        heading("group.now")
+        let startKey = settings.requireAuthentication ? "menu.protectAll" : "menu.blackAll"
         let blackoutKey = privacy.isYielding ? "menu.retryAuthentication" :
-            (privacy.isCovered ? (privacy.isLocked ? "menu.endBlackoutAuth" : "menu.endBlackout") : "menu.blackOut")
-        add(blackoutKey, #selector(toggleCover)).isEnabled = updates?.blocksBlackout != true
+            (privacy.isCovered ? (privacy.isLocked ? "menu.endBlackoutAuth" : "menu.endBlackout") : startKey)
+        add(blackoutKey, #selector(toggleCover)).isEnabled = sessionAvailable && (privacy.isCovered || !updates.blocksBlackout)
+        if privacy.needsRestore { add("menu.restore", #selector(retryRestore)) }
+        if lockError || handoff.pending {
+            add(lockError ? "error.lock" : "status.lockPending", nil).isEnabled = false
+            if lockError { add("menu.retryLock", #selector(retryNativeLock)).isEnabled = sessionAvailable }
+        }
         menu.addItem(.separator())
-        add("menu.autoBlackout", #selector(toggleEnabled), checked: settings.enabled)
+        heading("group.automatic")
+        add(settings.requireAuthentication ? "menu.autoProtect" : "menu.autoBlackout", #selector(toggleEnabled), checked: settings.enabled)
         if settings.enabled && startupGate.isPaused {
             add("menu.resumeAfterSetup", #selector(resumeAfterSetup)).isEnabled = sessionAvailable
         }
@@ -280,6 +398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         customDelay.target = self
         interval.submenu = intervals
         menu.addItem(.separator())
+        heading("group.power")
         add("menu.preventSleep", #selector(toggleAwakeEnabled), checked: settings.awake.enabled)
         let status = menu.addItem(withTitle: awakeStatusText, action: nil, keyEquivalent: "")
         status.isEnabled = false
@@ -294,8 +413,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let customDuration = durations.addItem(withTitle: tr("menu.custom"), action: #selector(showDurationSettings), keyEquivalent: "")
         customDuration.target = self
         duration.submenu = durations
-        add("menu.keepDisplayOn", #selector(toggleDisplay), checked: settings.awake.keepDisplayOn)
+        let display = add("menu.displayPower", nil)
+        let options = NSMenu()
+        options.autoenablesItems = false
+        for (key, keep) in [("power.keep", true), ("power.allow", false)] {
+            let choice = options.addItem(withTitle: tr(key), action: #selector(selectDisplay(_:)), keyEquivalent: "")
+            choice.target = self
+            choice.tag = keep ? 1 : 0
+            choice.state = keep == (settings.awake.keepDisplayOn || !externalOnly) ? .on : .off
+            choice.isEnabled = keep || externalOnly
+        }
+        if !externalOnly {
+            options.addItem(withTitle: tr("power.externalOnly"), action: nil, keyEquivalent: "").isEnabled = false
+        }
+        display.submenu = options
         menu.addItem(.separator())
+        heading("group.app")
         let preferences = add("menu.settings", #selector(showSettings)); preferences.keyEquivalent = ","
         add("menu.checkUpdates", #selector(checkForUpdates)).isEnabled = updates?.canCheck == true
         add("menu.autoUpdates", #selector(toggleAutomaticUpdates), checked: updates?.automaticallyChecks == true)
@@ -319,8 +452,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if sender.tag > 0 { updated.awake.durationMinutes = sender.tag }
         _ = applySettings(updated)
     }
-    @objc private func toggleDisplay() {
-        var updated = settings; updated.awake.keepDisplayOn.toggle(); _ = applySettings(updated)
+    @objc private func retryNativeLock() {
+        guard privacy.isCovered, lockError else { return }
+        requestNativeLock()
+    }
+    @objc private func retryRestore() {
+        privacy.retryRestore()
+        if !privacy.needsRestore { privacyError = nil }
+        updateState()
+    }
+    @objc private func selectDisplay(_ sender: NSMenuItem) {
+        guard sender.tag == 1 || PowerSource.externalOnly() else { return }
+        var updated = settings
+        updated.awake.keepDisplayOn = sender.tag == 1
+        _ = applySettings(updated)
     }
     @objc private func resumeAfterSetup() {
         guard sessionAvailable, startupGate.isPaused else { return }
@@ -340,6 +485,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showCover() {
         guard sessionAvailable, !privacy.isCovered, !updates.blocksBlackout else { return }
+        // Sample before creating protection so an already-low battery can start a cover.
+        updateAwake(now: Date())
         // Blackout closes Settings; its pending prompt must not linger offscreen.
         settingsAuthentication?.invalidate(); settingsAuthentication = nil
         settingsWindow?.close()
@@ -348,7 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try privacy.start(requireAuthentication: settings.requireAuthentication)
             privacyError = nil
         } catch {
-            privacyError = error.localizedDescription
+            privacyError = privacy.needsRestore ? nil : error.localizedDescription
             log.error("Could not start blackout: \(error.localizedDescription, privacy: .public)")
         }
         schedule.didCover(at: Date(), settings: settings)
@@ -365,7 +512,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showDurationSettings() { presentSettings(focus: .duration) }
     private func presentSettings(focus: SettingsWindow.Focus? = nil) {
         guard !privacy.isLocked else { privacy.requestUnlock(); return }
-        privacy.shutdown()
+        if privacy.isCovered {
+            privacy.shutdown()
+            schedule.reset()
+            userActivity.reset()
+        }
         idleTimer?.invalidate(); idleTimer = nil
         if settingsWindow == nil {
             settingsWindow = SettingsWindow()
@@ -389,8 +540,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.refreshStatus()
                 return error.map { tr("error.startup", ["error": $0]) }
             }
+            settingsWindow?.automaticUpdates = { [weak self] in self?.updates.automaticallyChecks == true }
+            settingsWindow?.toggleUpdates = { [weak self] in self?.toggleAutomaticUpdates() }
+            settingsWindow?.canCheckUpdates = { [weak self] in self?.updates.canCheck == true }
+            settingsWindow?.checkUpdates = { [weak self] in self?.checkForUpdates() }
             settingsWindow?.onOpenLoginItems = { LaunchAtLogin.openSystemSettings() }
         }
+        settingsWindow?.externalOnly = externalOnly
         settingsWindow?.present(settings: settings, status: awakeStatusText, focus: focus)
         refreshStatus()
     }
@@ -467,6 +623,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "shortcutKeyCode": settings.shortcut.keyCode, "shortcutModifiers": settings.shortcut.modifiers,
             "intervalMinutes": settings.intervalMinutes,
             "awakeAssertion": sleepPrevention.isRunning,
+            "displayAssertion": sleepPrevention.holdsDisplay,
+            "externalOnly": externalOnly,
+            "supplyAllowsPrevention": handoff.supply.permitsPrevention,
+            "lowBatteryLockPending": handoff.pending, "nativeLockFailed": lockError,
+            "restorePending": privacy.needsRestore, "protected": privacy.isLocked,
             "awakeEnabled": settings.awake.enabled, "keepDisplayOn": settings.awake.keepDisplayOn,
             "awakeTimerEnabled": settings.awake.timerEnabled, "awakeDurationMinutes": settings.awake.durationMinutes,
             "coverStatus": coverStatusText, "awakeStatus": awakeStatusText,
@@ -476,6 +637,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "automaticallyChecksForUpdates": updates?.automaticallyChecks == true,
             "updateSessionInProgress": updates?.blocksBlackout == true
         ]
+        switch handoff.supply {
+        case .ac: state["powerSource"] = "ac"
+        case .battery(let percent):
+            state["powerSource"] = "battery"
+            state["batteryPercent"] = percent
+        case .unknown: state["powerSource"] = "unknown"
+        }
         if let next = schedule.nextCover, idleTimer != nil { state["nextCover"] = ISO8601DateFormatter().string(from: next) }
         if let deadline = settings.awake.expiresAt { state["awakeExpiresAt"] = ISO8601DateFormatter().string(from: deadline) }
         if let pid = sleepPrevention.processIdentifier { state["caffeinatePID"] = pid }
@@ -491,6 +659,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         terminating = true
         idleTimer?.invalidate(); awakeTimer?.invalidate()
+        lockCheck?.invalidate()
+        lockRetry?.invalidate()
+        sleepPrevention.onExit = nil
         terminationSignal?.cancel()
         settingsAuthentication?.invalidate(); settingsAuthentication = nil
         privacy.shutdown()

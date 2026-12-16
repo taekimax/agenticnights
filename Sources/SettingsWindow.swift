@@ -37,6 +37,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
     private let durationError = NSTextField(wrappingLabelWithString: "")
     private let shortcutError = NSTextField(wrappingLabelWithString: "")
     private let changeError = NSTextField(wrappingLabelWithString: "")
+    private let updateButton = NSButton(checkboxWithTitle: tr("menu.autoUpdates"), target: nil, action: nil)
+    private let checkButton = NSButton(title: tr("menu.checkUpdates"), target: nil, action: nil)
+    private let displayNote = NSTextField(wrappingLabelWithString: "")
+    var externalOnly = false
+    var automaticUpdates: (() -> Bool)?
+    var toggleUpdates: (() -> Void)?
+    var checkUpdates: (() -> Void)?
+    var canCheckUpdates: (() -> Bool)?
     private var settings = VeilSettings.defaults
     private var dirtyMinutes: Set<Focus> = []
     private var keyMonitor: Any?
@@ -98,7 +106,11 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
         enabledButton.state = settings.enabled ? .on : .off
         protectionButton.state = settings.requireAuthentication ? .on : .off
         awakeEnabledButton.state = settings.awake.enabled ? .on : .off
-        displayButton.state = settings.awake.keepDisplayOn ? .on : .off
+        displayButton.state = (settings.awake.keepDisplayOn || !externalOnly) ? .on : .off
+        displayButton.isEnabled = externalOnly
+        displayNote.stringValue = tr(externalOnly ? "power.sleepHint" : "power.externalOnly")
+        updateButton.state = automaticUpdates?() == true ? .on : .off
+        checkButton.isEnabled = canCheckUpdates?() == true
         durationPopup.selectItem(at: settings.awake.timerEnabled ? 1 : 0)
         iconActionPopup.selectItem(at: IconAction.allCases.firstIndex(of: settings.iconAction) ?? 1)
         if !dirtyMinutes.contains(.delay), intervalField.currentEditor() == nil {
@@ -122,6 +134,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
         startupNote.isHidden = note.isEmpty
         openLoginItemsButton.isHidden = !status.needsApproval
     }
+
+    @objc private func toggleAutomaticChecks() { toggleUpdates?() }
+    @objc private func requestCheck() { checkUpdates?() }
 
     private func buildContent() {
         guard let content = window?.contentView else { return }
@@ -202,26 +217,34 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabelColor
 
-        let blackout = section("blackout.title", views: [
+        displayNote.font = .systemFont(ofSize: 12)
+        displayNote.textColor = .secondaryLabelColor
+        updateButton.target = self
+        updateButton.action = #selector(toggleAutomaticChecks)
+        checkButton.target = self
+        checkButton.action = #selector(requestCheck)
+        checkButton.bezelStyle = .rounded
+        let blackout = section("group.privacy", views: [
             hint("blackout.about"), enabledButton,
             row([NSTextField(labelWithString: tr("blackout.delay")), intervalField, minutesLabel()]),
             delayError, hint("blackout.delayHint"), hint("blackout.end"),
             protectionButton, hint("blackout.requireAuthHint"), hint("blackout.requireAuthOffHint"),
-            row([NSTextField(labelWithString: tr("blackout.shortcut")), shortcutButton, reset]),
-            shortcutError, hint("blackout.shortcutHint"), hint("settings.shortcutHint"),
             hint("blackout.voiceOver"), hint("blackout.dim")
         ])
-        let sleep = section("sleep.title", views: [
-            awakeEnabledButton, hint("sleep.enableHint"), displayButton, hint("sleep.displayHint"),
+        let sleep = section("group.power", views: [
+            awakeEnabledButton, hint("power.rule"), displayButton, displayNote,
             row([NSTextField(labelWithString: tr("sleep.duration")), durationPopup, durationEntry]),
             durationError, hint("sleep.durationHint"),
             row([NSTextField(labelWithString: tr("sleep.status")), statusLabel])
         ])
-        let icon = section("icon.title", views: [
+        let icon = section("group.controls", views: [
+            row([NSTextField(labelWithString: tr("blackout.shortcut")), shortcutButton, reset]),
+            shortcutError, hint("blackout.shortcutHint"), hint("settings.shortcutHint"),
             row([NSTextField(labelWithString: tr("icon.click")), iconActionPopup]), hint("icon.hint")
         ])
-        let startup = section("startup.title", views: [
-            startupButton, hint("startup.hint"), startupNote, openLoginItemsButton, startupError
+        let startup = section("group.app", views: [
+            startupButton, hint("startup.hint"), startupNote, openLoginItemsButton, startupError,
+            updateButton, checkButton
         ])
         for view in [blackout, sleep, icon, startup, changeError] {
             stack.addArrangedSubview(view)
@@ -356,9 +379,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
         guard dirtyMinutes.contains(focus) else { return }
         let label = focus == .delay ? delayError : durationError
         let input = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = focus == .delay ? VeilSettings.idleRange : 1...1440
         guard !input.isEmpty, input.allSatisfy({ $0.isASCII && $0.isNumber }),
-              let minutes = Int(input), (1...1440).contains(minutes) else {
-            setError(tr("error.minutes"), on: label)
+              let minutes = Int(input), range.contains(minutes) else {
+            setError(tr(focus == .delay ? "error.idleMinutes" : "error.minutes"), on: label)
             return
         }
         let accepted = apply({ settings in

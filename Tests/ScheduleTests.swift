@@ -72,9 +72,17 @@ enum ScheduleTests {
         _ = scheduler.tick(now: date(10), settings: .defaults, idleSeconds: 0, calendar: utc)
         scheduler.reset()
         try expect(!scheduler.active && scheduler.nextCover == nil, "Reset clears state")
+        for minutes in 1...4 {
+            let json = Data("{\"intervalMinutes\":\(minutes),\"awake\":{\"durationMinutes\":1}}".utf8)
+            let loaded = try JSONDecoder().decode(VeilSettings.self, from: json).validated()
+            try expect(loaded.intervalMinutes == 5 && loaded.awake.durationMinutes == 1, "Independent migration")
+            let saved = try JSONEncoder().encode(loaded)
+            let again = try JSONDecoder().decode(VeilSettings.self, from: saved)
+            try expect(again == loaded, "Persist the clamped setting")
+        }
         let settings = VeilSettings(intervalMinutes: 3)
         _ = scheduler.tick(now: date(10, 2), settings: settings, idleSeconds: 120, calendar: utc)
-        try expect(scheduler.nextCover == date(10, 3), "Changed interval remains measured from the last input at 10:00")
+        try expect(scheduler.nextCover == date(10, 5), "A shorter interval clamps to five minutes from last input")
     }
 
     private static func manualCover() throws {

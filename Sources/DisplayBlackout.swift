@@ -13,10 +13,14 @@ final class DisplayBlackout {
         var errorDescription: String? { message }
     }
 
-    struct Ramp {
+    struct Ramp: Equatable {
         let red: [CGGammaValue]
         let green: [CGGammaValue]
         let blue: [CGGammaValue]
+
+        var isBlack: Bool {
+            !red.isEmpty && red.allSatisfy { $0 == 0 } && green.allSatisfy { $0 == 0 } && blue.allSatisfy { $0 == 0 }
+        }
 
         func restore(to display: CGDirectDisplayID) -> CGError {
             CGSetDisplayTransferByTable(display, UInt32(red.count), red, green, blue)
@@ -40,7 +44,11 @@ final class DisplayBlackout {
 
     // UUIDs survive display-ID changes when a monitor reconnects during a session.
     private var originals: [String: Ramp] = [:]
+    // A saved ramp may already be visible behind a prompt. Only touched
+    // outputs that still carry our black ramp need a final write.
+    private var dark = Set<String>()
     private(set) var isActive = false
+    var needsRestore: Bool { !isActive && !dark.isEmpty }
 
     /// Lifecycle methods are called on the main thread by the cover controller.
     func begin() throws {
@@ -65,46 +73,61 @@ final class DisplayBlackout {
         guard isActive else { return }
         let displays = try backend.displays()
         guard !displays.isEmpty else { throw Failure(message: "No active display is available.") }
-        for (uuid, display) in displays where originals[uuid] == nil {
-            originals[uuid] = try backend.read(display)
+        var targets: [(String, CGDirectDisplayID)] = []
+        for (uuid, display) in displays {
+            let seen = try backend.read(display)
+            if seen.isBlack && dark.contains(uuid) { continue }
+            // A newer non-black ramp (e.g. a new profile) supersedes the old original.
+            if !seen.isBlack || originals[uuid] == nil { originals[uuid] = seen }
+            targets.append((uuid, display))
         }
-        for (_, display) in displays { try backend.blacken(display) }
+        for (uuid, display) in targets {
+            dark.insert(uuid) // A failing write may still have changed the output.
+            try backend.blacken(display)
+        }
     }
 
-    /// Restore gamma behind the already ordered authentication backdrops.
-    /// Retain original ramps so cancellation can reapply blackout directly.
+    /// Illuminate behind the prompt without losing the original on cancellation.
     func illuminateAuthentication() throws {
         guard isActive else { return }
-        for (uuid, display) in try backend.displays() {
-            guard let ramp = originals[uuid] else {
-                throw Failure(message: "Display changed during authentication setup.")
-            }
-            let result = backend.restore(ramp, display)
-            guard result == .success else { throw Self.failure("Restore", display, result) }
+        let displays = try backend.displays()
+        guard !displays.isEmpty else { throw Failure(message: "No display for authentication.") }
+        for (uuid, display) in displays {
+            guard originals[uuid] != nil else { throw Failure(message: "Display changed during authentication setup.") }
+            try restore(uuid, display)
         }
     }
 
-    /// Restore each connected output independently. Keep failed originals for
-    /// retries; never blacken a restored display if another restore fails.
+    private func restore(_ uuid: String, _ display: CGDirectDisplayID) throws {
+        guard dark.contains(uuid), let ramp = originals[uuid] else { return }
+        let seen = try backend.read(display)
+        // Never replay a stale original over a newer ColorSync or user setting.
+        if seen.isBlack && seen != ramp {
+            let result = backend.restore(ramp, display)
+            if result != .success {
+                // The next attempt reads back first, including after a partial write.
+                throw Self.failure("Restore", display, result)
+            }
+        }
+        dark.remove(uuid)
+    }
+
+    /// Keep failed or absent outputs for a bounded retry or a later reconnect.
+    /// An absent display does not prevent the others from starting another cover.
     @discardableResult
     func end() -> [String] {
         isActive = false
-        guard !originals.isEmpty else { return [] }
+        originals = originals.filter { dark.contains($0.key) }
+        guard !dark.isEmpty else { return [] }
         var errors: [String] = []
         do {
-            let displays = try backend.displays()
-            let connected = Set(displays.map { $0.0 })
-            for (uuid, display) in displays {
-                guard let ramp = originals[uuid] else { continue }
-                let result = backend.restore(ramp, display)
-                if result == .success { originals.removeValue(forKey: uuid) }
-                else { errors.append(Self.failure("Restore", display, result).message) }
+            for (uuid, display) in try backend.displays() where dark.contains(uuid) {
+                do {
+                    try restore(uuid, display)
+                    originals.removeValue(forKey: uuid)
+                } catch { errors.append(error.localizedDescription) }
             }
-            // macOS owns a disconnected display's next connection configuration.
-            originals = originals.filter { connected.contains($0.key) }
-        } catch {
-            errors.append(error.localizedDescription)
-        }
+        } catch { errors.append(error.localizedDescription) }
         return errors
     }
 
@@ -112,8 +135,9 @@ final class DisplayBlackout {
         var count: UInt32 = 0
         var result = CGGetActiveDisplayList(0, nil, &count)
         guard result == .success else { throw Failure(message: "Cannot enumerate displays (\(result.rawValue)).") }
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        result = CGGetActiveDisplayList(count, &ids, &count)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count) + 1)
+        result = CGGetActiveDisplayList(UInt32(ids.count), &ids, &count)
+        guard count < ids.count else { throw Failure(message: "Display layout changed during enumeration.") }
         guard result == .success else { throw Failure(message: "Cannot enumerate displays (\(result.rawValue)).") }
         return try ids.prefix(Int(count)).map { display in
             guard let uuid = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else {

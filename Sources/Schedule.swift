@@ -85,10 +85,11 @@ struct VeilSettings: Codable, Equatable, Sendable {
     var shortcut = KeyboardShortcut.defaults
 
     static let defaults = VeilSettings()
+    static let idleRange = 5...1_440
 
     func validated() -> VeilSettings {
         var result = self
-        result.intervalMinutes = min(max(intervalMinutes, 1), 1_440)
+        result.intervalMinutes = min(max(intervalMinutes, Self.idleRange.lowerBound), Self.idleRange.upperBound)
         result.awake = awake.validated()
         if !shortcut.isValid { result.shortcut = .defaults }
         return result

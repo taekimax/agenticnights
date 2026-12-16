@@ -11,6 +11,9 @@ final class SleepPrevention {
 
     private var process: Process?
     private var configuration: Configuration?
+    private var stopping = false
+    var onExit: (() -> Void)?
+    var holdsDisplay: Bool { isRunning && configuration?.keepDisplayOn == true }
     private(set) var lastError: String?
 
     var isRunning: Bool { process?.isRunning == true }
@@ -44,11 +47,32 @@ final class SleepPrevention {
             deadline: settings.timerEnabled ? settings.expiresAt : nil,
             pendingDuration: settings.timerEnabled && settings.expiresAt == nil ? settings.validated().durationMinutes : nil
         )
-        guard !isRunning || configuration != desired else { return }
-        stop()
+        if isRunning {
+            if configuration != desired { stop() }
+            return // termination callback reconciles the latest settings
+        }
+        stopping = false
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
         task.arguments = arguments
+        task.terminationHandler = { [weak self] child in
+            DispatchQueue.main.async {
+                guard let self, self.process === child else { return }
+                self.process = nil
+                self.configuration = nil
+                let expected = self.stopping
+                self.stopping = false
+                if expected { self.onExit?() }
+                else {
+                    // Avoid a tight restart loop if caffeinate exits immediately.
+                    self.lastError = "caffeinate (\(child.terminationStatus))"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                        guard let self, self.process == nil, self.lastError != nil else { return }
+                        self.onExit?()
+                    }
+                }
+            }
+        }
         do {
             try task.run()
             process = task
@@ -60,10 +84,10 @@ final class SleepPrevention {
     }
 
     func stop() {
-        if let process, process.isRunning { process.terminate() }
-        process = nil
-        configuration = nil
         lastError = nil
+        guard let process, process.isRunning, !stopping else { return }
+        stopping = true
+        process.terminate()
     }
 
     deinit { stop() }

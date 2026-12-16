@@ -13,3 +13,8 @@ compile=(xcrun swiftc -swift-version 5 -num-threads 2 -module-cache-path "$proje
 "$project_root/.build/tests/physical-click-tests"
 "${compile[@]}" "$project_root/Sources/BlackoutStartupGate.swift" "$project_root/Sources/DisplayBlackout.swift" "$project_root/Tests/BlackoutRecoveryTests.swift" -o "$project_root/.build/tests/blackout-recovery-tests"
 "$project_root/.build/tests/blackout-recovery-tests"
+"${compile[@]}" "$project_root/Sources/Shortcut.swift" "$project_root/Sources/Schedule.swift" \
+  "$project_root/Sources/PowerPolicy.swift" "$project_root/Sources/PowerSource.swift" \
+  "$project_root/Sources/SessionPolicy.swift" "$project_root/Tests/SessionPolicyTests.swift" \
+  -o "$project_root/.build/tests/session-policy-tests"
+"$project_root/.build/tests/session-policy-tests"

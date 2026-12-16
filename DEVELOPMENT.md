@@ -1,6 +1,6 @@
 # Development
 
-Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.2.2 (build 20). [User guide](README.md).
+Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.3.0 (build 21). [User guide](README.md).
 
 ## Build and delivery
 
@@ -9,7 +9,7 @@ Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.2.2 (build 20). [User guide
 | `./Scripts/build.sh` | Build and ad-hoc sign `.build/agenticnights.app`; two compiler threads |
 | `./Scripts/install.sh` | Quit the installed app, retain it in Trash, install and compare payloads |
 | `open /Applications/agenticnights.app` | Launch the installed app |
-| `./Scripts/test.sh` | Schedule/settings migration, localization, simulated brightness and click classification checks |
+| `./Scripts/test.sh` | Schedule/settings migration, localization, simulated brightness, click classification, gamma recovery, supply and session policy checks |
 | `./Scripts/test-interactions.sh` | Carbon shortcut registration and offscreen English/Korean Settings behavior/layout checks |
 | `./Scripts/test-updates.py` | Opt-in real Sparkle cancel, tamper rejection, install and relaunch in isolated scratch apps; release key in Keychain required |
 | `./Scripts/prepare-release.sh release-notes.html` | Build, ZIP, generate appcast and verify the archive signature without publishing |
@@ -33,6 +33,8 @@ All files below are under `Sources/`.
 | `PrivacyLockController.swift` | Blackout lifecycle, visible authentication recovery, VoiceOver observation and macOS lock request |
 | `UserActivity.swift` | Physical-input idle duration, capped after wake/session return |
 | `Schedule.swift` | Settings decoding/migration, inactivity deadline and independent sleep-prevention deadline |
+| `PowerSource.swift` and `PowerPolicy.swift` | IOKit supply monitoring, online display classification, assertion and low-battery handoff decisions |
+| `SessionPolicy.swift` | Workspace events, console observation, native lock request and wake deduplication |
 | `SleepPrevention.swift` | Own `caffeinate -di` or `-i`, bounded by parent PID and optional remaining duration |
 | `Shortcut.swift` | Shortcut representation, validation and display |
 | `GlobalShortcut.swift` | Carbon shortcut registration and replacement |
@@ -51,7 +53,9 @@ Automatic blackout uses HID idle time and a one-shot timer for the remaining qui
 
 `LocalAuthentication` uses `.deviceOwnerAuthentication`. Normal protected dismissal orders black, non-key, mouse-transparent backdrops at floating-window level before temporarily restoring the gamma ramps. It does not activate the app or use the former screen-saver window level. Success removes the backdrops and ends blackout; cancellation re-blacks before removing them. Display layout changes cancel an in-flight prompt. Sleep, session switching and macOS Lock Screen remove the app's backdrops so the system retains control. Graphics recovery retains a separate usable-output path. Automatic blackout still requires acknowledgement on a first or changed macOS build; sleep prevention is unaffected.
 
-While blackout is active, enabling VoiceOver requests `SACLockScreenImmediate`. Sleep, login lock and inactive sessions suspend blackout, restore display output and preserve intent for return. Ordinary Quit, Cmd-Q and SIGTERM require authentication when protected blackout is active; system shutdown/logout may proceed. Force termination remains outside this lifecycle.
+While blackout is active, enabling VoiceOver requests `SACLockScreenImmediate`. Display sleep or session resignation ends ordinary blackout and suspends protected blackout. A protected return without handoff uses a non-key backdrop until local authentication. System wake and confirmed native lock clear both modes. A distributed lock notification yields output immediately. The private CGSSessionScreenIsLocked flag on the current console provides best-effort corroboration. A lock request alone never authenticates. The full idle delay starts on an available session. Saved automatic delays clamp to 5–1440 minutes while prevention retains 1–1440 minutes. Ordinary Quit, Cmd-Q and SIGTERM require authentication when protected blackout is active; system shutdown/logout may proceed. Force termination remains outside this lifecycle.
+
+Below 20% on battery and with unknown supply, both assertions are released. Already active protection on the transition to low power requests native lock, with transient retries spaced 30 seconds apart. Manual and automatic blackout remain available. Only confirmed external-only layouts can opt into display sleep while prevention is active. Inactive or locked sessions drop the display request, and system sleep releases both.
 
 Sleep prevention is independent of blackout and authentication. It owns one `caffeinate` process: `-di` with Keep Display On, otherwise `-i`, plus `-w <app-pid>` and optional `-t <remaining-seconds>`. Duration changes restart the deadline; input and relaunch do not. A display-option change preserves the deadline. Expiry disables prevention and returns control to macOS. No daily hours or persistent power-setting changes are used.
 

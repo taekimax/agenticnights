@@ -76,17 +76,20 @@ enum SettingsWindowTests {
         blur(delay)
         expect(current.intervalMinutes == 23 && !current.awake.enabled,
                "Field commit must preserve external state changes")
-        for invalid in ["0", "1441", "1.5", "", "-1", "abc"] {
+        for invalid in ["0", "1", "4", "1441", "1.5", "", "-1", "abc"] {
             type(invalid, into: delay)
             blur(delay)
             expect(current.intervalMinutes == 23, "Invalid minutes cannot replace the last valid value")
             expect(views.compactMap { $0 as? NSTextField }.contains {
-                $0.stringValue == tr("error.minutes") && !$0.isHidden
+                $0.stringValue == tr("error.idleMinutes") && !$0.isHidden
             }, "Invalid input must show the range error")
         }
         type("1440", into: delay)
         _ = delay.sendAction(delay.action!, to: delay.target)
         expect(current.intervalMinutes == 1440, "Return must apply valid minutes")
+        type("1", into: duration)
+        blur(duration)
+        expect(current.awake.durationMinutes == 1, "One minute remains a valid sleep duration")
         type("37", into: duration)
         blur(duration)
         expect(current.awake.timerEnabled && current.awake.durationMinutes == 37,
@@ -95,7 +98,15 @@ enum SettingsWindowTests {
         _ = current.awake.update(at: Date(timeIntervalSince1970: 10_000))
         controller.updateStatus("On", settings: current)
         let deadline = current.awake.expiresAt
+        expect(!display.isEnabled && display.state == .on, "Built-in display policy")
+        controller.externalOnly = true
+        controller.updateStatus("On", settings: current)
+        expect(display.isEnabled, "External-only choice")
         display.performClick(nil)
+        expect(!current.awake.keepDisplayOn, "Saved external preference")
+        controller.externalOnly = false
+        controller.updateStatus("On", settings: current)
+        expect(!display.isEnabled && display.state == .on && !current.awake.keepDisplayOn, "Temporary override")
         expect(current.awake.expiresAt == deadline, "Display option cannot restart the duration")
         mode.selectItem(at: 0)
         _ = mode.sendAction(mode.action!, to: mode.target)

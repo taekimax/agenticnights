@@ -17,6 +17,9 @@ final class PrivacyLockController {
     private var authenticationRequired = false
     private var reportedFailure = false
     private var restoreRetry: DispatchWorkItem?
+    private var restoreGeneration = 0
+    var needsRestore: Bool { blackout.needsRestore }
+    var onVoiceOverLock: (() -> Void)?
     private(set) var isCovered = false
     private(set) var isAuthenticating = false
     private(set) var isYielding = false
@@ -31,14 +34,18 @@ final class PrivacyLockController {
 
     func start(requireAuthentication: Bool) throws {
         guard !isCovered else { requestUnlock(); return }
-        restoreRetry?.cancel(); restoreRetry = nil
+        cancelRestoreRetry()
         input.onClick = { [weak self] event in
             self?.onPhysicalClick?(event)
             self?.requestUnlock()
         }
         try input.start()
         do { try blackout.begin() }
-        catch { input.stop(); throw error }
+        catch {
+            input.stop()
+            if needsRestore { scheduleRestoreRetry() }
+            throw error
+        }
         authenticationRequired = requireAuthentication
         isCovered = true
         suspended = false
@@ -119,6 +126,16 @@ final class PrivacyLockController {
     func refreshScreens() {
         guard isCovered, !suspended else { return }
         if isYielding { restoreOutput(retry: false); return }
+        if !blackout.isActive {
+            // An unconfirmed display-only return uses a backdrop, never gamma.
+            _ = invalidateAuthentication()
+            onAuthenticationCancelled?()
+            removeAuthenticationBackdrops()
+            do { try showAuthenticationBackdrops() }
+            catch { handleFailure(error.localizedDescription) }
+            onChange?()
+            return
+        }
         if isAuthenticating { cancelAuthentication() }
         guard isDisplayCovered else { return }
         cancelRefreshes()
@@ -136,16 +153,17 @@ final class PrivacyLockController {
         }
     }
 
-    /// Keep blackout intent while macOS owns a sleeping, locked or inactive
-    /// session; restore display output so the system's login UI remains usable.
+    /// A display-only interruption cannot authenticate a protected cover.
+    /// Ordinary covers always end. System wake and confirmed lock call shutdown.
     func suspend() {
         guard isCovered, !suspended else { return }
+        guard isLocked else { shutdown(); return }
         suspended = true
         cancelRefreshes()
         let wasAuthenticating = invalidateAuthentication()
         stopObservingVoiceOver()
         input.stop()
-        restoreOutput(retry: false)
+        restoreOutput(retry: true)
         removeAuthenticationBackdrops()
         if wasAuthenticating { onAuthenticationCancelled?() }
         onChange?()
@@ -159,13 +177,11 @@ final class PrivacyLockController {
             onChange?()
             return
         }
-        restoreRetry?.cancel(); restoreRetry = nil
         do {
             try input.start()
-            try blackout.begin()
+            try showAuthenticationBackdrops()
             reportedFailure = false
             observeVoiceOver()
-            refreshScreens()
         } catch {
             input.stop()
             handleFailure(error.localizedDescription)
@@ -173,8 +189,7 @@ final class PrivacyLockController {
         onChange?()
     }
 
-    /// Direct teardown is reserved for successful authentication, ordinary
-    /// dismissal and system shutdown. Protected user requests use requestUnlock.
+    /// User requests go through requestUnlock. OS takeover must never invoke onUnlock.
     func shutdown() {
         cancelRefreshes()
         _ = invalidateAuthentication()
@@ -183,18 +198,18 @@ final class PrivacyLockController {
         isCovered = false
         suspended = false
         isYielding = false
-        restoreOutput(retry: false)
+        restoreOutput(retry: true)
         removeAuthenticationBackdrops()
         onChange?()
     }
 
     private func cancelAuthentication() {
         _ = invalidateAuthentication()
-        if !backdrops.isEmpty && isDisplayCovered {
+        if !backdrops.isEmpty && isDisplayCovered && blackout.isActive {
             do { try blackout.refresh() }
             catch { handleFailure(error.localizedDescription) }
+            removeAuthenticationBackdrops()
         }
-        removeAuthenticationBackdrops()
         onAuthenticationCancelled?()
         onChange?()
     }
@@ -227,19 +242,34 @@ final class PrivacyLockController {
         backdrops.removeAll()
     }
 
-    private func restoreOutput(retry: Bool) {
-        if retry { restoreRetry?.cancel(); restoreRetry = nil }
-        let errors = blackout.end()
-        guard !errors.isEmpty else { return }
-        onError?(errors.joined(separator: "\n"))
-        if retry {
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, !self.isDisplayCovered else { return }
-                self.restoreOutput(retry: false)
-            }
-            restoreRetry = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    func retryRestore() {
+        guard needsRestore else { return }
+        restoreOutput(retry: true)
+        onChange?()
+    }
+
+    private func cancelRestoreRetry() {
+        restoreGeneration += 1
+        restoreRetry?.cancel()
+        restoreRetry = nil
+    }
+
+    private func scheduleRestoreRetry() {
+        let generation = restoreGeneration
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.restoreGeneration == generation, self.needsRestore else { return }
+            self.restoreOutput(retry: false)
+            self.onChange?()
         }
+        restoreRetry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private func restoreOutput(retry: Bool) {
+        cancelRestoreRetry()
+        let errors = blackout.end()
+        if !errors.isEmpty { onError?(errors.joined(separator: "\n")) }
+        if retry && needsRestore { scheduleRestoreRetry() }
     }
 
     @discardableResult
@@ -268,8 +298,7 @@ final class PrivacyLockController {
 
     private func voiceOverChanged() {
         guard isDisplayCovered, NSWorkspace.shared.isVoiceOverEnabled else { return }
-        if Self.lockMac() { suspend() }
-        else { onError?(tr("error.lock")) }
+        onVoiceOverLock?()
     }
 
     private func refreshDisplays() {
@@ -300,15 +329,6 @@ final class PrivacyLockController {
         restoreOutput(retry: true)
         onError?(message)
         onChange?()
-    }
-
-    private static func lockMac() -> Bool {
-        let path = "/System/Library/PrivateFrameworks/login.framework/Versions/Current/login"
-        guard let library = dlopen(path, RTLD_LAZY) else { return false }
-        defer { dlclose(library) }
-        guard let symbol = dlsym(library, "SACLockScreenImmediate") else { return false }
-        let lock = unsafeBitCast(symbol, to: (@convention(c) () -> Int32).self)
-        return lock() == 0
     }
 
     deinit {
