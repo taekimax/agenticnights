@@ -11,8 +11,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Agentic Nights for Windows")]
 [assembly: System.Reflection.AssemblyProduct("Agentic Nights")]
-[assembly: System.Reflection.AssemblyFileVersion("0.10.0.0")]
-[assembly: System.Reflection.AssemblyVersion("0.10.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.11.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.11.0.0")]
 
 namespace AgenticNights {
     // Windows counts each request. Update only the parts that changed.
@@ -157,7 +157,9 @@ namespace AgenticNights {
         private bool autoDim, keepDisplays;
         readonly string displaySetting=Path.Combine(Program.Home,"allow-display-sleep");
         private int intervalMinutes;
-        private Icon trayImage;
+        private Icon trayImage,updateImage;
+        readonly AppUpdates updates=new AppUpdates(Program.Home);
+        internal string UpdateBackup {get;private set;}
         private readonly WindowsInput input;
         private readonly NightShortcut hotkey;
         private readonly Control eventSink;
@@ -239,6 +241,12 @@ namespace AgenticNights {
                 try { CodePanel.Configure(gate); }
                 finally { configuring=false; gate.Local(); Post(flow.ResetIdle); RefreshMenu(); }
             };
+            menu.Automatic.Click+=delegate {
+                if(!updates.Toggle()) Warn("Could not save automatic update checks.");
+                RefreshUpdates();
+            };
+            menu.Check.Click+=delegate { CheckUpdates(); };
+            menu.Install.Click+=delegate { InstallUpdate(); };
             menu.Quit.Click+=delegate {
                 if(ending || exiting) return;
                 if(gate.Active) { gate.Local(); return; }
@@ -275,7 +283,10 @@ namespace AgenticNights {
             icon.Visible = true;
             if(gate.StorageError) Warn("Saved code unavailable. App lock is off. Set a new code in the tray menu.");
             timer = new System.Windows.Forms.Timer { Interval = 2000 };
-            timer.Tick += delegate { Apply(); };
+            timer.Tick += delegate {
+                Apply();
+                if(!ending && !exiting && !pausing && updates.Due(DateTime.UtcNow)) CheckUpdates();
+            };
             timer.Start();
         }
 
@@ -333,7 +344,50 @@ namespace AgenticNights {
             keepDisplays=keep;
             RefreshMenu(); Apply();
         }
+        private bool MayInstall() {
+            return !disposed && !ending && !exiting && !pausing && !configuring && !gate.Covered &&
+                !RecoveryPending() && WindowsInput.ConsoleStatus()==ConsoleState.Open;
+        }
+        private void RefreshUpdates() {
+            if(disposed) return;
+            menu.ShowUpdates(updates,updates.Offer!=null && MayInstall());
+            var image=trayImage ?? SystemIcons.Application;
+            if(updates.Offer!=null) {
+                if(updateImage==null) updateImage=TrayMenu.WithUpdateBadge(image);
+                image=updateImage;
+            }
+            if(icon.Icon!=image) icon.Icon=image;
+        }
+        private async void CheckUpdates() {
+            if(updates.Busy || disposed || exiting || ending) return;
+            var check=updates.Check();
+            RefreshUpdates();
+            await check;
+            RefreshUpdates();
+        }
+        private async void InstallUpdate() {
+            var chosen=updates.Offer;
+            if(chosen==null || updates.Busy || !MayInstall()) return;
+            if(MessageBox.Show("Download Agentic Nights "+chosen.Version+" from GitHub, install it and restart the app?",
+                    "Agentic Nights",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2)!=DialogResult.Yes || !MayInstall() || updates.Offer!=chosen) return;
+            try {
+                var download=updates.Download(chosen);
+                RefreshUpdates();
+                var bytes=await download;
+                // Discovery and download never hold a blackout off. If the
+                // desktop became covered, require another explicit choice.
+                if(!MayInstall()) return;
+                UpdateBackup=AppUpdates.Replace(Application.ExecutablePath,bytes,chosen);
+                exiting=true;
+                Release();
+                ExitThread();
+            } catch(Exception) {
+                if(MayInstall()) Warn("Update did not complete. Check the release and the app folder, then try again.");
+            } finally { RefreshUpdates(); }
+        }
         private void RefreshMenu() {
+            RefreshUpdates();
             menu.UpdateState(gate.Configured,gate.OnIdle,autoDim,policy,
                 Supply.Read().Eligible,
                 input.Listening,gate.Dimmed || RecoveryPending(),
@@ -457,6 +511,7 @@ namespace AgenticNights {
             icon.Dispose();
             menu.Dispose();
             if (trayImage != null) trayImage.Dispose();
+            if (updateImage != null) updateImage.Dispose();
             try { request.Dispose(); Program.Record("stopped", "power request released"); }
             catch (Exception ex) { Program.Record("stopped", "release error=" + ex.GetType().Name); }
             base.ExitThreadCore();
@@ -486,6 +541,7 @@ namespace AgenticNights {
         private static int Main(string[] args) {
             if(args.Length==0 || (args.Length==1 && args[0]=="--cover-test"))
                 SetProcessDpiAwarenessContext(new IntPtr(-4));
+            if(args.Length==1 && args[0]=="--update-test") return UpdateTests.Run();
             if(args.Length==1 && args[0]=="--battery-test") return BatteryTests.Run();
             if(args.Length==1 && args[0]=="--menu-test") return MenuTest.Run();
             if(args.Length==1 && args[0]=="--cover-test") return Curtain.Probe();
@@ -524,6 +580,8 @@ namespace AgenticNights {
                 catch (System.ComponentModel.Win32Exception e) { return e.NativeErrorCode == 0 ? 12 : e.NativeErrorCode; }
             }
             if(args.Length!=0) return 64; // Never fall through from a misspelled diagnostic.
+            string backup;
+            string executable=Application.ExecutablePath;
             bool created;
             using (var mutex = new Mutex(true, @"Local\AgenticNights-" + Environment.UserName, out created)) {
                 if (!created) return 0;
@@ -531,12 +589,24 @@ namespace AgenticNights {
                     Directory.CreateDirectory(Home);
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
-                    Application.Run(new Tray());
-                    return 0;
+                    var tray=new Tray();
+                    Application.Run(tray);
+                    backup=tray.UpdateBackup;
                 } catch (Exception e) {
                     Record("failed", e.GetType().Name + ": " + e.Message);
                     return 1;
                 }
+            }
+            // Launch after releasing the single-instance mutex.
+            if(backup==null) return 0;
+            try {
+                Process.Start(new ProcessStartInfo(executable) { UseShellExecute=false });
+                return 0;
+            } catch(Exception) {
+                File.Move(executable,backup+".failed");
+                File.Move(backup,executable);
+                Process.Start(new ProcessStartInfo(executable) { UseShellExecute=false });
+                return 1;
             }
         }
     }

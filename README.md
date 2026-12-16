@@ -7,7 +7,7 @@ Keep the desktop available to agents while physical displays are black. Both pla
 | Platform | Source version | Build and test |
 |---|---|---|
 | macOS · Apple silicon | 2.4.0 (22) | [Mac development guide](DEVELOPMENT.md) · `./Scripts/build.sh` and `./Scripts/test.sh` from the repository root |
-| Windows · x64 | 0.10 | [Windows guide](windows/README.md#build-and-check) · `.\windows\Build.ps1 -Test` in PowerShell from the repository root |
+| Windows · x64 | 0.11 | [Windows guide](windows/README.md#build-and-check) · `.\windows\Build.ps1 -Test` in PowerShell from the repository root |
 
 **macOS guide** · [English](#english) · [한국어](#한국어) &nbsp; **Windows** · [English](windows/README.md)
 

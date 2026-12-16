@@ -17,7 +17,7 @@ namespace AgenticNights {
             } catch(IOException) { return Default; }
               catch(UnauthorizedAccessException) { return Default; }
         }
-        static void Commit(string path,byte[] data) {
+        internal static void Commit(string path,byte[] data) {
             string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
             try {
                 using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {

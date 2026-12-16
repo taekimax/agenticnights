@@ -2,7 +2,7 @@
 
 Both platforms share `main`. Mac sources, tests and scripts remain at the root. [Windows build and test instructions](windows/README.md#build-and-check) and the complete Windows implementation live under `windows/`. Use separate versions and tags for each platform.
 
-**Release routing.** Keep the existing Mac `v<version>` tags. Sparkle reads `updates/macos/appcast.xml` from the raw main branch. Older clients still read `releases/latest/download/appcast.xml` from this repository. Use `windows-v<version>` tags for Windows and leave Windows-only releases unmarked as latest (for example, `gh release create windows-v<version> --latest=false` with the appropriate assets and target). After publishing, verify that the latest release still serves the signed Mac appcast and its referenced archive.
+**Release routing.** Keep the existing Mac `v<version>` tags. Sparkle reads `updates/macos/appcast.xml` from the raw main branch. Older clients still read `releases/latest/download/appcast.xml` from this repository. The [Windows channel](windows/README.md#publishing-a-windows-update) uses `updates/windows/stable.txt` on main. Use `windows-v<version>` tags for Windows and leave Windows-only releases unmarked as latest (for example, `gh release create windows-v<version> --latest=false` with the appropriate assets and target). After publishing, verify that the latest release still serves the signed Mac appcast and its referenced archive.
 
 ## macOS
 
@@ -104,7 +104,6 @@ For each release:
 3. Review the appcast, including version, architecture, asset URL and signature. Commit and push the source to `git@github.com:taekimax/agenticnights.git`.
 4. Create a draft GitHub Release tagged `v<version>` at that exact commit. Upload `agenticnights-<version>-<arch>.zip` and `appcast.xml` from the prepared directory, then publish it as the latest release. Do not publish a latest release without its appcast.
 5. Fetch `https://github.com/taekimax/agenticnights/releases/latest/download/appcast.xml` and the referenced ZIP; compare their bytes with the prepared files. Install the same staged app and verify signature/payload equality with `./Scripts/install.sh`, then launch separately.
-
 6. Once the assets are verified, copy the generated appcast to `updates/macos/appcast.xml`, commit it on main and verify the raw feed. Source pushes alone must never advertise unpublished builds.
 
 The app migrates the previous explicit check preference once, defaulting to on. `SUEnableAutomaticChecks=false` disables Sparkle’s scheduled UI. The app schedules information-only probes daily with an hourly retry on failure. Failed probes retain the last successful result. A build change clears stale results. Only explicit review starts interactive Sparkle, which requires a visible, available session and pauses blackout. `SUAllowsAutomaticUpdates=false` and `SUVerifyUpdateBeforeExtraction=true` keep download approval and archive verification in Sparkle. A user-approved update may install on quit after deferring restart.

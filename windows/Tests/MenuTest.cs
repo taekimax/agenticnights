@@ -58,17 +58,33 @@ namespace AgenticNights {
                     var handle=menu.Handle;
                     menu.UpdateState(true,false,true,true,true,true,false,15,true);
                     var a=menu.Items;
-                    Assert(a.Count==15 && a[0].Text=="Now" && a[1]==menu.LockNow &&
+                    Assert(a.Count==16 && a[0].Text=="Now" && a[1]==menu.LockNow &&
                         a[2]==menu.Dim && a[3]==menu.Restore && a[4] is ToolStripSeparator &&
                         a[5].Text=="AC or battery 20%+" && a[6]==menu.Awake && a[7]==menu.Power &&
                         a[8]==menu.IdleLock && a[9]==menu.AutoDim && a[10]==menu.Delay && a[11] is ToolStripSeparator &&
-                        a[12].Text=="App" && a[13]==menu.Code && a[14]==menu.Quit,"three groups and ten commands");
+                        a[12].Text=="App" && a[13]==menu.Code && a[14]==menu.Updates && a[15]==menu.Quit,"App includes Updates before Exit");
                     Assert(menu.Power.Enabled && menu.Power.DropDownItems.Count==2 && menu.KeepDisplays.Checked &&
                         !menu.AllowSleep.Checked,"default display power for agents");
                     Assert(menu.LockNow.Enabled && menu.Code.Text.StartsWith("Reset") &&
                         menu.AutoDim.Checked && menu.Awake.Checked && !menu.Restore.Enabled &&
                         menu.Dim.Enabled && menu.Dim.ShortcutKeyDisplayString=="Ctrl+Alt+Win+B","configured, idle dim, shortcut");
-                    Preview(menu,"menu.png");
+                    string folder=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+                    System.IO.Directory.CreateDirectory(folder);
+                    try {
+                        var updates=new AppUpdates(folder);
+                        menu.ShowUpdates(updates,true);
+                        Assert(menu.Automatic.Checked && !menu.Install.Available && menu.Check.Enabled,"automatic checks on, no install without an offer");
+                        Preview(menu,"menu.png");
+                        updates.Accept("99.0 "+new string('0',64),DateTime.UtcNow);
+                        menu.ShowUpdates(updates,false);
+                        Assert(menu.Updates.Text.Contains("99.0") && !menu.Install.Enabled,"pending offer waits for a visible session");
+                        menu.ShowUpdates(updates,true);
+                        Assert(menu.Install.Enabled && menu.Install.Available,"explicit install available");
+                        using(var image=TrayMenu.WithUpdateBadge(SystemIcons.Application))
+                            Assert(image.Width>0,"pending update icon");
+                        updates.Accept("none",DateTime.UtcNow);
+                        menu.ShowUpdates(updates,true);
+                    } finally { System.IO.Directory.Delete(folder,true); }
                     menu.UpdateState(true,true,true,true,true,true,true,10,true,false,true);
                     Assert(!menu.KeepDisplays.Checked && menu.AllowSleep.Checked && menu.Power.Text.Contains("allow sleep"),
                         "Windows display sleep option");

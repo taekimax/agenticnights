@@ -7,9 +7,9 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     $compiler = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $common = @('/nologo','/warnaserror+','/target:winexe','/platform:x64','/codepage:65001',
-        '/r:System.Management.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
+        '/r:System.Net.Http.dll','/r:System.Management.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
         '/win32icon:AgenticNights.ico')
-    $sources = @('AgenticNights.cs','TrayMenu.cs','Tests\MenuTest.cs','DisplayOutputs.cs',
+    $sources = @('AgenticNights.cs','TrayMenu.cs','AppUpdates.cs','Tests\UpdateTests.cs','Tests\MenuTest.cs','DisplayOutputs.cs',
         'BatteryPolicy.cs','Tests\BatteryTests.cs','WindowsInput.cs','Workflow.cs',
         'Tests\WorkflowTests.cs','SoftLock.cs','Preferences.cs','LockWindows.cs','Curtain.cs')
     New-Item -ItemType Directory -Path .build -Force | Out-Null
@@ -21,7 +21,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Hidden UI test build failed' }
         Push-Location .build
         try {
-            foreach ($option in @('--workflow-test','--battery-test','--menu-test','--icon-test','--cover-test')) {
+            foreach ($option in @('--update-test','--workflow-test','--battery-test','--menu-test','--icon-test','--cover-test')) {
                 & .\AgenticNights.exe $option | ForEach-Object { $_ }
                 if ($LASTEXITCODE -ne 0) { throw "$option failed with exit code $LASTEXITCODE" }
             }

@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace AgenticNights {
@@ -17,8 +18,30 @@ namespace AgenticNights {
         internal readonly ToolStripMenuItem Delay=new ToolStripMenuItem("Idle delay");
         internal readonly ToolStripMenuItem Code=new ToolStripMenuItem("Set app code...");
         internal readonly ToolStripMenuItem Quit=new ToolStripMenuItem("Exit Agentic Nights");
+        internal readonly ToolStripMenuItem Updates=new ToolStripMenuItem("Updates");
+        internal readonly ToolStripMenuItem Automatic=new ToolStripMenuItem("Automatically check for updates");
+        internal readonly ToolStripMenuItem Check=new ToolStripMenuItem("Check for updates");
+        internal readonly ToolStripMenuItem Install=new ToolStripMenuItem("Install and restart...");
+        readonly ToolStripMenuItem installed=new ToolStripMenuItem { Enabled=false };
+        readonly ToolStripMenuItem lastCheck=new ToolStripMenuItem { Enabled=false };
+        readonly ToolStripMenuItem result=new ToolStripMenuItem { Enabled=false };
         readonly Font heading;
 
+        [DllImport("user32.dll")]
+        static extern bool DestroyIcon(IntPtr icon);
+        internal static Icon WithUpdateBadge(Icon original) {
+            using(var image=original.ToBitmap()) {
+                using(var g=Graphics.FromImage(image)) {
+                    g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    int size=Math.Max(6,image.Width*2/5);
+                    g.FillEllipse(Brushes.Black,image.Width-size,0,size,size);
+                    g.FillEllipse(Brushes.Gold,image.Width-size+1,1,size-2,size-2);
+                }
+                IntPtr handle=image.GetHicon();
+                try { return (Icon)Icon.FromHandle(handle).Clone(); }
+                finally { DestroyIcon(handle); }
+            }
+        }
         internal TrayMenu(Action<int> chooseDelay) {
             ShowImageMargin=false;
             ShowCheckMargin=true;
@@ -26,7 +49,10 @@ namespace AgenticNights {
             heading=new Font(Font,FontStyle.Bold);
             Section("Now",LockNow,Dim,Restore);
             Section("AC or battery 20%+",Awake,Power,IdleLock,AutoDim,Delay);
-            Section("App",Code,Quit);
+            Section("App",Code,Updates,Quit);
+            Updates.DropDownItems.AddRange(new ToolStripItem[] {
+                installed,result,lastCheck,new ToolStripSeparator(),Install,Check,Automatic
+            });
             Power.DropDownItems.Add(KeepDisplays);
             Power.DropDownItems.Add(AllowSleep);
             Power.DropDown.ShowItemToolTips=true;
@@ -86,6 +112,20 @@ namespace AgenticNights {
             Delay.Text="Idle delay: "+minutes+" min";
             foreach(ToolStripMenuItem option in Delay.DropDownItems)
                 option.Checked=(int)option.Tag==minutes;
+        }
+        internal void ShowUpdates(AppUpdates state,bool canInstall) {
+            string version=state.Offer==null?null:state.Offer.Version.ToString();
+            Updates.Text=version==null?"Updates":"Update "+version+" available";
+            installed.Text="Installed "+AppUpdates.Installed.ToString(AppUpdates.Installed.Build==0?2:3);
+            lastCheck.Text="Last successful check · "+(state.LastSuccess==DateTime.MinValue?
+                "Never":state.LastSuccess.ToLocalTime().ToString("g"));
+            result.Text=state.Busy?"Contacting GitHub...":state.Failed?"Check failed. Try again.":
+                version!=null?"Available "+version:state.LastSuccess==DateTime.MinValue?"Not checked yet":"Up to date";
+            Install.Available=version!=null;
+            Install.Enabled=canInstall && !state.Busy && version!=null;
+            Install.Text="Install "+version+" and restart...";
+            Check.Enabled=!state.Busy;
+            Automatic.Checked=state.Automatic;
         }
         protected override void Dispose(bool disposing) {
             base.Dispose(disposing);
