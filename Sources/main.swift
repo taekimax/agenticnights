@@ -278,7 +278,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         refreshStatus()
-        updates.resumeIfPossible()
     }
 
     private func updateAwake(now: Date) {
@@ -346,11 +345,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshStatus() {
         guard let button = statusItem?.button else { return }
         let enabled = settings.enabled || settings.awake.enabled || privacy.isCovered
-        button.image = NSImage(systemSymbolName: enabled ? "moon.fill" : "moon", accessibilityDescription: "agenticnights")
+        let pending = updates?.availableVersion
+        let symbol = pending == nil ? (enabled ? "moon.fill" : "moon") : "moon.stars.fill"
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "agenticnights")
         button.image?.isTemplate = true
-        button.appearsDisabled = !enabled
+        button.appearsDisabled = !enabled && pending == nil
         button.toolTip = coverStatusText + "\n" + tr("sleep.title") + ": " + awakeStatusText + "\n" + tr("icon.hint")
-        button.setAccessibilityLabel("agenticnights")
+        let notice = pending.map { "\n" + tr("update.available", ["version": $0]) } ?? ""
+        button.toolTip = (button.toolTip ?? "") + notice
+        button.setAccessibilityLabel("agenticnights" + notice)
         settingsWindow?.externalOnly = externalOnly
         settingsWindow?.updateStatus(awakeStatusText, settings: settings)
         writeStatus()
@@ -430,7 +433,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         heading("group.app")
         let preferences = add("menu.settings", #selector(showSettings)); preferences.keyEquivalent = ","
-        add("menu.checkUpdates", #selector(checkForUpdates)).isEnabled = updates?.canCheck == true
+        if let version = updates?.availableVersion {
+            let review = add("update.review", #selector(reviewUpdate))
+            review.title = tr("update.review", ["version": version])
+            review.isEnabled = updates.canInstall
+        }
+        let check = add("menu.checkUpdates", #selector(checkForUpdates))
+        check.isEnabled = updates?.canCheck == true
+        if let updates {
+            check.toolTip = updates.details
+            if updates.checking { check.title = tr("update.checking") }
+        }
         add("menu.autoUpdates", #selector(toggleAutomaticUpdates), checked: updates?.automaticallyChecks == true)
         let quit = add("menu.quit", #selector(NSApplication.terminate(_:))); quit.target = NSApp; quit.keyEquivalent = "q"
     }
@@ -439,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) { menuIsOpen = false; updateState() }
 
     @objc private func checkForUpdates() { updates.check() }
+    @objc private func reviewUpdate() { updates.review() }
     @objc private func toggleAutomaticUpdates() {
         updates.automaticallyChecks.toggle()
         refreshStatus()
@@ -544,6 +558,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settingsWindow?.toggleUpdates = { [weak self] in self?.toggleAutomaticUpdates() }
             settingsWindow?.canCheckUpdates = { [weak self] in self?.updates.canCheck == true }
             settingsWindow?.checkUpdates = { [weak self] in self?.checkForUpdates() }
+            settingsWindow?.updateDetails = { [weak self] in self?.updates.details ?? "" }
+            settingsWindow?.availableVersion = { [weak self] in self?.updates.availableVersion }
+            settingsWindow?.canInstall = { [weak self] in self?.updates.canInstall == true }
+            settingsWindow?.reviewUpdate = { [weak self] in self?.reviewUpdate() }
             settingsWindow?.onOpenLoginItems = { LaunchAtLogin.openSystemSettings() }
         }
         settingsWindow?.externalOnly = externalOnly
@@ -635,8 +653,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "sessionAvailable": sessionAvailable,
             "launchAtLogin": LaunchAtLogin.state.rawValue,
             "automaticallyChecksForUpdates": updates?.automaticallyChecks == true,
+            "checkingForUpdates": updates?.checking == true,
             "updateSessionInProgress": updates?.blocksBlackout == true
         ]
+        state["availableVersion"] = updates?.availableVersion
+        if let last = updates?.lastSuccess { state["lastSuccessfulUpdateCheck"] = ISO8601DateFormatter().string(from: last) }
         switch handoff.supply {
         case .ac: state["powerSource"] = "ac"
         case .battery(let percent):

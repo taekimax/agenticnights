@@ -2,11 +2,11 @@
 
 Both platforms share `main`. Mac sources, tests and scripts remain at the root. [Windows build and test instructions](windows/README.md#build-and-check) and the complete Windows implementation live under `windows/`. Use separate versions and tags for each platform.
 
-**Release routing.** Keep the existing Mac `v<version>` tags. Sparkle reads `releases/latest/download/appcast.xml` from this repository. Use `windows-v<version>` tags for Windows and leave Windows-only releases unmarked as latest (for example, `gh release create windows-v<version> --latest=false` with the appropriate assets and target). After publishing, verify that the latest release still serves the signed Mac appcast and its referenced archive.
+**Release routing.** Keep the existing Mac `v<version>` tags. Sparkle reads `updates/macos/appcast.xml` from the raw main branch. Older clients still read `releases/latest/download/appcast.xml` from this repository. Use `windows-v<version>` tags for Windows and leave Windows-only releases unmarked as latest (for example, `gh release create windows-v<version> --latest=false` with the appropriate assets and target). After publishing, verify that the latest release still serves the signed Mac appcast and its referenced archive.
 
 ## macOS
 
-Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.3.0 (build 21). [User guide](README.md).
+Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.4.0 (build 22). [User guide](README.md).
 
 ## Build and delivery
 
@@ -15,7 +15,7 @@ Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.3.0 (build 21). [User guide
 | `./Scripts/build.sh` | Build and ad-hoc sign `.build/agenticnights.app`; two compiler threads |
 | `./Scripts/install.sh` | Quit the installed app, retain it in Trash, install and compare payloads |
 | `open /Applications/agenticnights.app` | Launch the installed app |
-| `./Scripts/test.sh` | Schedule/settings migration, localization, simulated brightness, click classification, gamma recovery, supply and session policy checks |
+| `./Scripts/test.sh` | Schedule/settings migration, localization, simulated brightness, click classification, gamma recovery, supply, session policy and update history checks |
 | `./Scripts/test-interactions.sh` | Carbon shortcut registration and offscreen English/Korean Settings behavior/layout checks |
 | `./Scripts/test-updates.py` | Opt-in real Sparkle cancel, tamper rejection, install and relaunch in isolated scratch apps; release key in Keychain required |
 | `./Scripts/prepare-release.sh release-notes.html` | Build, ZIP, generate appcast and verify the archive signature without publishing |
@@ -46,7 +46,7 @@ All files below are under `Sources/`.
 | `GlobalShortcut.swift` | Carbon shortcut registration and replacement |
 | `SettingsWindow.swift` | Four-section settings window; immediate valid edits and minute-field validation |
 | `LaunchAtLogin.swift` | `SMAppService.mainApp` login-item registration; macOS owns the state |
-| `AppUpdater.swift` | Sparkle controller, automatic-check preference and blackout/session exclusion |
+| `AppUpdater.swift` | Sparkle information probes and explicit interactive review |
 | `main.swift` | Menu, icon actions, system notifications, one-shot deadlines, settings persistence and changed-state status output |
 | `LegacyPasswordCleanup.swift` | One-time removal of the retired credential through the system utility |
 | `Localization.swift` | Bundled English/Korean, language selection, validated user overrides and old-default recognition |
@@ -105,6 +105,8 @@ For each release:
 4. Create a draft GitHub Release tagged `v<version>` at that exact commit. Upload `agenticnights-<version>-<arch>.zip` and `appcast.xml` from the prepared directory, then publish it as the latest release. Do not publish a latest release without its appcast.
 5. Fetch `https://github.com/taekimax/agenticnights/releases/latest/download/appcast.xml` and the referenced ZIP; compare their bytes with the prepared files. Install the same staged app and verify signature/payload equality with `./Scripts/install.sh`, then launch separately.
 
-`SUEnableAutomaticChecks` defaults on; the menu writes Sparkle’s own preference. Unattended downloads/installations are disabled with `SUAllowsAutomaticUpdates=false`. `SUVerifyUpdateBeforeExtraction` requires archive validation before extraction. Checks are rejected while blackout, account authentication or an unavailable session is active; a blocked scheduled check is retried when the session permits it. An active Sparkle session suppresses manual and scheduled blackout until it finishes. Sparkle’s normal deferred-install-on-quit behavior remains after the user has chosen to download an update. The main-thread AppKit owner uses `@preconcurrency import Sparkle` to bridge the existing Swift 5 callback code; all calls occur on the main thread.
+6. Once the assets are verified, copy the generated appcast to `updates/macos/appcast.xml`, commit it on main and verify the raw feed. Source pushes alone must never advertise unpublished builds.
+
+The app migrates the previous explicit check preference once, defaulting to on. `SUEnableAutomaticChecks=false` disables Sparkle’s scheduled UI. The app schedules information-only probes daily with an hourly retry on failure. Failed probes retain the last successful result. A build change clears stale results. Only explicit review starts interactive Sparkle, which requires a visible, available session and pauses blackout. `SUAllowsAutomaticUpdates=false` and `SUVerifyUpdateBeforeExtraction=true` keep download approval and archive verification in Sparkle. A user-approved update may install on quit after deferring restart.
 
 Official references: [setup](https://sparkle-project.org/documentation/), [publishing](https://sparkle-project.org/documentation/publishing/), [updater API](https://sparkle-project.org/documentation/api-reference/Protocols/SPUUpdaterDelegate.html).

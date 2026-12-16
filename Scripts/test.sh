@@ -18,3 +18,5 @@ compile=(xcrun swiftc -swift-version 5 -num-threads 2 -module-cache-path "$proje
   "$project_root/Sources/SessionPolicy.swift" "$project_root/Tests/SessionPolicyTests.swift" \
   -o "$project_root/.build/tests/session-policy-tests"
 "$project_root/.build/tests/session-policy-tests"
+"${compile[@]}" "$project_root/Sources/UpdateHistory.swift" "$project_root/Tests/UpdateHistoryTests.swift" -o "$project_root/.build/tests/update-tests"
+"$project_root/.build/tests/update-tests"

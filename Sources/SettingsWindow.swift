@@ -39,6 +39,12 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
     private let changeError = NSTextField(wrappingLabelWithString: "")
     private let updateButton = NSButton(checkboxWithTitle: tr("menu.autoUpdates"), target: nil, action: nil)
     private let checkButton = NSButton(title: tr("menu.checkUpdates"), target: nil, action: nil)
+    private let updateLabel = NSTextField(wrappingLabelWithString: "")
+    private let reviewButton = NSButton(title: "", target: nil, action: nil)
+    var updateDetails: (() -> String)?
+    var availableVersion: (() -> String?)?
+    var canInstall: (() -> Bool)?
+    var reviewUpdate: (() -> Void)?
     private let displayNote = NSTextField(wrappingLabelWithString: "")
     var externalOnly = false
     var automaticUpdates: (() -> Bool)?
@@ -111,6 +117,11 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
         displayNote.stringValue = tr(externalOnly ? "power.sleepHint" : "power.externalOnly")
         updateButton.state = automaticUpdates?() == true ? .on : .off
         checkButton.isEnabled = canCheckUpdates?() == true
+        updateLabel.stringValue = updateDetails?() ?? ""
+        let version = availableVersion?()
+        reviewButton.isHidden = version == nil
+        reviewButton.isEnabled = canInstall?() == true
+        reviewButton.title = tr("update.review", ["version": version ?? ""])
         durationPopup.selectItem(at: settings.awake.timerEnabled ? 1 : 0)
         iconActionPopup.selectItem(at: IconAction.allCases.firstIndex(of: settings.iconAction) ?? 1)
         if !dirtyMinutes.contains(.delay), intervalField.currentEditor() == nil {
@@ -136,6 +147,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
     }
 
     @objc private func toggleAutomaticChecks() { toggleUpdates?() }
+    @objc private func requestReview() { reviewUpdate?() }
     @objc private func requestCheck() { checkUpdates?() }
 
     private func buildContent() {
@@ -224,6 +236,11 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
         checkButton.target = self
         checkButton.action = #selector(requestCheck)
         checkButton.bezelStyle = .rounded
+        updateLabel.font = .systemFont(ofSize: 12)
+        updateLabel.textColor = .secondaryLabelColor
+        reviewButton.bezelStyle = .rounded
+        reviewButton.target = self
+        reviewButton.action = #selector(requestReview)
         let blackout = section("group.privacy", views: [
             hint("blackout.about"), enabledButton,
             row([NSTextField(labelWithString: tr("blackout.delay")), intervalField, minutesLabel()]),
@@ -244,7 +261,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDel
         ])
         let startup = section("group.app", views: [
             startupButton, hint("startup.hint"), startupNote, openLoginItemsButton, startupError,
-            updateButton, checkButton
+            updateButton, updateLabel, row([checkButton, reviewButton])
         ])
         for view in [blackout, sleep, icon, startup, changeError] {
             stack.addArrangedSubview(view)

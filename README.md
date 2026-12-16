@@ -6,7 +6,7 @@ Keep the desktop available to agents while physical displays are black. Both pla
 
 | Platform | Source version | Build and test |
 |---|---|---|
-| macOS · Apple silicon | 2.3.0 (21) | [Mac development guide](DEVELOPMENT.md) · `./Scripts/build.sh` and `./Scripts/test.sh` from the repository root |
+| macOS · Apple silicon | 2.4.0 (22) | [Mac development guide](DEVELOPMENT.md) · `./Scripts/build.sh` and `./Scripts/test.sh` from the repository root |
 | Windows · x64 | 0.10 | [Windows guide](windows/README.md#build-and-check) · `.\windows\Build.ps1 -Test` in PowerShell from the repository root |
 
 **macOS guide** · [English](#english) · [한국어](#한국어) &nbsp; **Windows** · [English](windows/README.md)
@@ -15,7 +15,7 @@ Keep the desktop available to agents while physical displays are black. Both pla
 
 Screen blackout and sleep prevention for macOS, without a system permission grant.
 
-**2.3.0 · build 21 · macOS 13+ · English / Korean · MIT**
+**2.4.0 · build 22 · macOS 13+ · English / Korean · MIT**
 
 ### Install
 
@@ -70,9 +70,9 @@ Turn on **Open at login** in Settings to start agenticnights whenever you log in
 
 ### App updates
 
-Right-click the moon and choose **Check for Updates…**. **Automatically Check for Updates** is on by default; switch it off in the same menu. Sparkle checks about once a day and verifies downloaded updates with EdDSA. You choose whether to download and install; unattended installation is disabled.
+Right-click the moon and choose **Check for Updates…**. Automatic checks run silently about once a day, including during blackout. They default to on and respect your existing choice. Toggle them in the menu or Settings. Settings shows the installed version, any available update and the last successful check.
 
-Update checks wait until blackout ends and your session is active. While an update check or installation window is open, blackout is temporarily unavailable. After downloading an update, postponing the restart can leave it queued for installation when you quit. Existing versions without Sparkle need one manual installation of 2.2.0.
+Stars beside the moon mean an update is available. Choose **Review Update…** while the session is open and the displays are visible. Sparkle verifies the signed download and asks when to install and restart. Only the interactive update session pauses blackout. After you approve a download, deferring restart can install it at quit.
 
 ### Language and upgrades
 
@@ -88,7 +88,7 @@ Existing authentication preferences move to macOS account authentication. The re
 
 시스템 권한 허용 없이 사용하는 macOS 화면 가리기·잠자기 방지 앱입니다.
 
-**2.3.0 · 빌드 21 · macOS 13 이상 · 영어 / 한국어 · MIT**
+**2.4.0 · 빌드 22 · macOS 13 이상 · 영어 / 한국어 · MIT**
 
 ### 설치
 
@@ -143,9 +143,9 @@ open /Applications/agenticnights.app
 
 ### 앱 업데이트
 
-달 아이콘을 우클릭하고 **업데이트 확인…**을 선택하세요. **자동으로 업데이트 확인**은 기본으로 켜져 있으며 같은 메뉴에서 끌 수 있습니다. Sparkle이 약 하루에 한 번 확인하고, 다운로드한 업데이트의 EdDSA 서명을 검증합니다. 다운로드·설치는 사용자가 선택하며 무인 자동 설치는 꺼져 있습니다.
+달 아이콘을 우클릭하고 **업데이트 확인…**을 선택하세요. 자동 확인은 하루에 한 번 정도 화면 가리기 중에도 조용히 실행됩니다. 기본값은 켜짐이며 기존 설정은 유지됩니다. 메뉴나 설정에서 자동 확인을 변경할 수 있습니다. 설정에는 설치된 버전, 사용할 수 있는 업데이트와 마지막 확인 성공 시각이 표시됩니다.
 
-화면 가리기가 끝나고 세션이 활성화되면 업데이트를 확인합니다. 업데이트 확인·설치 창이 열려 있는 동안에는 화면 가리기를 잠시 사용할 수 없습니다. 다운로드 후 재시작을 미루면 앱을 종료할 때 설치될 수 있습니다. Sparkle이 없는 기존 버전은 2.2.0을 한 번 수동 설치해야 합니다.
+달 옆에 별이 나타나면 업데이트가 있습니다. 화면 가리기를 해제한 뒤 **업데이트 보기…**를 선택하세요. Sparkle이 다운로드한 파일의 서명을 검증하며 설치와 재시작은 사용자가 결정합니다. 업데이트 창을 열었을 때만 화면 가리기가 일시 중지됩니다. 다운로드를 승인한 뒤 재시작을 미루면 앱 종료 시 설치될 수 있습니다.
 
 ### 언어와 업그레이드
 

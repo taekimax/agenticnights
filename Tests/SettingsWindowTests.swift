@@ -164,6 +164,26 @@ enum SettingsWindowTests {
         loginItem = LoginItemStatus(enabled: false, needsApproval: true, available: true)
         controller.updateStatus("On", settings: current)
 
+        var checks = 0, reviews = 0
+        controller.updateDetails = {
+            tr("update.installed", ["version": "2.4.0"]) + " · " + tr("update.available", ["version": "2.5.0"]) +
+            "\n" + tr("update.last", ["date": "Dec 16, 2026, 4:15 PM"])
+        }
+        controller.canCheckUpdates = { true }
+        controller.checkUpdates = { checks += 1 }
+        controller.reviewUpdate = { reviews += 1 }
+        controller.availableVersion = { "2.5.0" }
+        controller.canInstall = { false }
+        controller.updateStatus("On", settings: current)
+        let review = buttons.first { $0.title == tr("update.review", ["version": "2.5.0"]) }!
+        expect(!review.isEnabled && !review.isHidden, "Pending review waits for an available session")
+        buttons.first { $0.title == tr("menu.checkUpdates") }!.performClick(nil)
+        expect(checks == 1 && reviews == 0, "Discovery never triggers installation")
+        controller.canInstall = { true }
+        controller.updateStatus("On", settings: current)
+        review.performClick(nil)
+        expect(reviews == 1, "Explicit update review")
+
         let scroll = content.subviews.compactMap { $0 as? NSScrollView }.first!
         for width in [640.0, 560.0] {
             controller.window!.setContentSize(NSSize(width: width, height: 600))
