@@ -11,10 +11,30 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Agentic Nights for Windows")]
 [assembly: System.Reflection.AssemblyProduct("Agentic Nights")]
-[assembly: System.Reflection.AssemblyFileVersion("0.4.0.0")]
-[assembly: System.Reflection.AssemblyVersion("0.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.10.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.10.0.0")]
 
 namespace AgenticNights {
+    // Windows counts each request. Update only the parts that changed.
+    // Native lock, session switches and low battery always release the display request.
+    internal sealed class PowerState {
+        internal const int DisplayRequired=0, SystemRequired=1;
+        readonly Action<int,bool> change;
+        internal bool SystemOn { get; private set; }
+        internal bool DisplayOn { get; private set; }
+        internal PowerState(Action<int,bool> change) { this.change=change; }
+        internal void Apply(bool awake,bool keepDisplays,ConsoleState console) {
+            bool displays=awake && keepDisplays && (console==ConsoleState.Open ||
+                (console==ConsoleState.Unknown && DisplayOn));
+            if(awake && !SystemOn) { change(SystemRequired,true); SystemOn=true; }
+            try {
+                if(displays!=DisplayOn) { change(DisplayRequired,displays); DisplayOn=displays; }
+            } finally {
+                if(!awake && SystemOn) { change(SystemRequired,false); SystemOn=false; }
+            }
+        }
+    }
+
     internal sealed class PowerRequest : IDisposable {
         [StructLayout(LayoutKind.Sequential)]
         private struct Reason {
@@ -34,13 +54,13 @@ namespace AgenticNights {
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool PowerClearRequest(SafeFileHandle h, int type);
 
-        private const int SystemRequired = 1;
         private readonly SafeFileHandle handle;
-        private bool enabled;
+        readonly PowerState state;
         public PowerRequest() {
+            state=new PowerState(Change);
             var reason = new Reason {
                 Version = 0, Flags = 1,
-                Text = Marshal.StringToHGlobalUni("Agentic Nights: keep the plugged-in workstation available")
+                Text = Marshal.StringToHGlobalUni("Agentic Nights: keep the workstation available")
             };
             try { handle = PowerCreateRequest(ref reason); }
             finally { Marshal.FreeHGlobal(reason.Text); }
@@ -50,22 +70,23 @@ namespace AgenticNights {
                 throw new System.ComponentModel.Win32Exception(error);
             }
         }
-        public bool Enabled { get { return enabled; } }
-        public void Set(bool desired) {
-            if (desired == enabled) return;
-            bool ok = desired ? PowerSetRequest(handle, SystemRequired)
-                              : PowerClearRequest(handle, SystemRequired);
-            if (!ok) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            enabled = desired;
+        public bool Enabled { get { return state.SystemOn; } }
+        public bool Displays { get { return state.DisplayOn; } }
+        public void Set(bool desired,bool displays=false,ConsoleState console=ConsoleState.Unknown) {
+            state.Apply(desired,displays,console);
+        }
+        private void Change(int type,bool desired) {
+            bool ok=desired ? PowerSetRequest(handle,type) : PowerClearRequest(handle,type);
+            if(!ok) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         }
         public void Dispose() {
-            try { if (enabled) Set(false); }
+            try { Set(false); }
             finally { handle.Dispose(); }
         }
     }
 
 
-    internal static class Panel {
+    internal sealed class Panel : IPanel {
         private static ManagementObject Get(string cls) {
             using (var q=new ManagementObjectSearcher(@"root\WMI","SELECT * FROM "+cls+" WHERE Active = TRUE"))
             using (var rows=q.Get()) {
@@ -74,67 +95,33 @@ namespace AgenticNights {
                     if(item!=null){item.Dispose();n.Dispose();throw new InvalidOperationException("Expected one internal panel.");}
                     item=n;
                 }
-                if(item==null) throw new InvalidOperationException("Internal panel unavailable.");
+                if(item==null && cls!="WmiMonitorBrightness") throw new InvalidOperationException("Internal panel unavailable.");
                 return item;
             }
         }
-        public static byte Current() {
-            using(var a=Get("WmiMonitorBrightness")) return (byte)a["CurrentBrightness"];
-        }
-        public static byte Minimum() {
+        public Reading Read() {
             using(var a=Get("WmiMonitorBrightness")) {
+                if(a==null) return null;
                 var lv=(byte[])a["Level"];
-                if(lv.Length==0) throw new InvalidOperationException("No supported brightness levels.");
-                byte min=lv[0]; foreach(byte x in lv) if(x<min)min=x; return min;
+                if(lv==null || lv.Length==0) throw new InvalidOperationException("No supported brightness levels.");
+                byte min=lv[0]; foreach(byte x in lv) if(x<min)min=x;
+                return new Reading((string)a["InstanceName"],(byte)a["CurrentBrightness"],min);
             }
         }
-        public static void Set(byte val) {
-            using(var a=Get("WmiMonitorBrightnessMethods"))
-            using(var p=a.GetMethodParameters("WmiSetBrightness")) {
-                p["Timeout"]=(uint)0; p["Brightness"]=val;
-                using(var answer=a.InvokeMethod("WmiSetBrightness",p,null))
-                    if(answer!=null && answer.Properties["ReturnValue"]!=null && Convert.ToUInt32(answer["ReturnValue"])!=0) throw new InvalidOperationException("Windows rejected the brightness level.");
+        public void Wait() { Thread.Sleep(80); }
+        public void Write(string id,byte val) {
+            using(var a=Get("WmiMonitorBrightnessMethods")) {
+                if(!String.Equals(id,(string)a["InstanceName"],StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Brightness provider changed.");
+                using(var p=a.GetMethodParameters("WmiSetBrightness")) {
+                    p["Timeout"]=(uint)0; p["Brightness"]=val;
+                    using(var answer=a.InvokeMethod("WmiSetBrightness",p,null))
+                        if(answer!=null && answer.Properties["ReturnValue"]!=null && Convert.ToUInt32(answer["ReturnValue"])!=0)
+                            throw new InvalidOperationException("Windows rejected the brightness level.");
+                }
             }
-            for(int attempt=0; attempt<20; attempt++) {
-                if(Current()==val) return;
-                Thread.Sleep(80);
-            }
-            throw new InvalidOperationException("Windows did not confirm the target brightness.");
-        }
-        private static string Marker { get { return Path.Combine(Program.Home,"brightness-restore.txt"); } }
-        public static bool Dimmed { get { return File.Exists(Marker); } }
-        public static void Dim() {
-            if(Dimmed) return;
-            byte level=Current(), low=Minimum();
-            if(level==low) return;
-            File.WriteAllText(Marker, level.ToString()+","+low.ToString());
-            try { Set(low); }
-            catch {
-                // A provider that applied the setting before it failed still needs recovery.
-                Restore();
-                throw;
-            }
-        }
-        public static void Restore() {
-            if(!Dimmed) return;
-            var r=File.ReadAllText(Marker).Split(',');
-            byte prior,dim;
-            if(r.Length!=2||!byte.TryParse(r[0],out prior)||!byte.TryParse(r[1],out dim)||prior>100||dim>100)
-                throw new InvalidOperationException("Invalid saved brightness value.");
-            if(Current()==dim) Set(prior);
-            // Respect any brightness setting the user already changed.
-            File.Delete(Marker);
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        private struct LastInput { public uint Size, Time; }
-        [DllImport("user32.dll")]
-        private static extern bool GetLastInputInfo(ref LastInput input);
-        public static bool IdleFor(int minutes) {
-            var info=new LastInput {Size=(uint)Marshal.SizeOf(typeof(LastInput))};
-            return GetLastInputInfo(ref info) && unchecked((uint)Environment.TickCount-info.Time)>=(uint)(minutes*60000);
         }
     }
-
 
     internal sealed class NightShortcut : NativeWindow, IDisposable {
         [DllImport("user32.dll", SetLastError=true)]
@@ -158,167 +145,318 @@ namespace AgenticNights {
             DestroyHandle();
         }
     }
-    internal sealed class SessionState {
-        public bool Locked { get; private set; }
-        public bool Update(SessionSwitchReason reason) {
-            if(reason==SessionSwitchReason.SessionLock) Locked=true;
-            else if(reason==SessionSwitchReason.SessionUnlock) Locked=false;
-            else return false;
-            return true;
-        }
-        public bool MayAutoDim { get { return !Locked; } }
-    }
     internal sealed class Tray : ApplicationContext {
-        private readonly PowerRequest request = new PowerRequest();
+        private PowerRequest request = new PowerRequest();
+        private bool renewPower,powerWarning;
+        private readonly BatteryPolicy battery=new BatteryPolicy(Program.Now,LowBatteryLock.Request);
+        private volatile bool pausing;
         private readonly NotifyIcon icon;
-        private readonly ToolStripMenuItem toggle;
+        private readonly TrayMenu menu;
         private readonly System.Windows.Forms.Timer timer;
         private bool policy = true;
-        private bool autoDim;
-        private int intervalMinutes = 15;
-        private DateTime dimAfter;
+        private bool autoDim, keepDisplays;
+        readonly string displaySetting=Path.Combine(Program.Home,"allow-display-sleep");
+        private int intervalMinutes;
         private Icon trayImage;
-        private readonly SessionState session = new SessionState();
-        private readonly Control eventSink;
+        private readonly WindowsInput input;
         private readonly NightShortcut hotkey;
-        private bool exitAfterLock;
+        private readonly Control eventSink;
+        private readonly Workflow flow;
+        private readonly SoftLock gate;
+        private readonly LockWindows covers=new LockWindows();
+        private bool configuring;
+        private volatile CoverMode currentCover;
+        private readonly System.Collections.Concurrent.BlockingCollection<Action> jobs =
+            new System.Collections.Concurrent.BlockingCollection<Action>();
+        private volatile bool ending, exiting, disposed;
+        private int tickPending;
+        private long ignoreReleaseUntil;
+        private volatile string panelStatus="starting";
         private const string NoDim = "auto-dim-off";
-        private string panelError = "";
         private string previous;
 
-        [DllImport("user32.dll", SetLastError=true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool LockWorkStation();
-
         public Tray() {
+            keepDisplays=Preferences.KeepDisplays(displaySetting);
             policy = !File.Exists(Path.Combine(Program.Home, "paused"));
-            try { Panel.Restore(); } catch (Exception ex) { panelError = ex.GetType().Name; }
+            flow=new Workflow(Program.Home,new Panel(),Program.Now,WindowsInput.ConsoleStatus);
+            gate=new SoftLock(Program.Now,RenderLock,Program.Home);
+            flow.StopDimming=delegate { return ending || exiting || pausing || (currentCover!=CoverMode.Dimmed && currentCover!=CoverMode.Black); };
             string noDim = Path.Combine(Program.Home, NoDim);
             autoDim = !File.Exists(noDim);
             var intervalPath = Path.Combine(Program.Home, "idle-minutes.txt");
-            int configured;
-            if (File.Exists(intervalPath) && int.TryParse(File.ReadAllText(intervalPath), out configured) && configured >= 1 && configured <= 1440) intervalMinutes = configured;
-            dimAfter = DateTime.UtcNow.AddMinutes(intervalMinutes);
-            var menu = new ContextMenuStrip();
-            toggle = new ToolStripMenuItem("Keep awake on AC", null, delegate {
+            intervalMinutes=Preferences.ReadDelay(intervalPath);
+            menu=new TrayMenu(delegate(int selected) {
+                if(!Preferences.WriteDelay(intervalPath,selected)) {
+                    Warn("Could not save the idle delay. The previous delay is unchanged.");
+                    return;
+                }
+                intervalMinutes=selected;
+                gate.Local();
+                Post(flow.ResetIdle);
+                RefreshMenu();
+                Apply();
+            });
+            menu.Opening+=delegate(object sender,System.ComponentModel.CancelEventArgs args) {
+                if(gate.Active) { args.Cancel=true; gate.Local(); return; }
+                RefreshMenu();
+            };
+            menu.LockNow.Click+=delegate {
+                if(gate.Active) gate.Local();
+                else if(CanLock() && Supply.Read().Eligible) {
+                    ignoreReleaseUntil=Program.Now()+750;
+                    gate.Arm(true);
+                } else Warn("App lock requires a local console, hardware input and AC power or at least 20% battery.");
+            };
+            menu.Dim.Click+=delegate { Manual(false); };
+            menu.Restore.Click+=delegate { LocalWork(); };
+            menu.Awake.Click+=delegate {
+                gate.Local();
                 policy = !policy;
                 string marker = Path.Combine(Program.Home, "paused");
                 if (policy) File.Delete(marker); else File.WriteAllText(marker, "");
-                Apply();
-            });
-            menu.Items.Add(toggle);
-            var automatic = new ToolStripMenuItem("Auto-dim built-in panel on AC");
-            automatic.Checked = autoDim;
-            automatic.Click += delegate {
+                RefreshMenu(); Apply();
+            };
+            menu.KeepDisplays.Click+=delegate { SetDisplayPower(true); };
+            menu.AllowSleep.Click+=delegate { SetDisplayPower(false); };
+            menu.IdleLock.Click+=delegate {
+                if(!gate.IdleOption(!gate.OnIdle)) {
+                    Warn("Could not save the idle lock setting. The previous setting is unchanged.");
+                    return;
+                }
+                Post(flow.ResetIdle); RefreshMenu(); Apply();
+            };
+            menu.AutoDim.Click+=delegate {
+                gate.Local();
                 autoDim = !autoDim;
                 if (autoDim) File.Delete(noDim); else File.WriteAllText(noDim,"");
-                automatic.Checked = autoDim;
-                dimAfter = DateTime.UtcNow.AddMinutes(intervalMinutes);
-                if (!autoDim && Panel.Dimmed) RequestNativeLock();
-                Apply();
+                Post(autoDim ? (Action)flow.ResetIdle : flow.Activity);
+                RefreshMenu(); Apply();
             };
-            menu.Items.Add(automatic);
-            var intervalMenu = new ToolStripMenuItem("Idle delay: " + intervalMinutes + " min");
-            foreach(int option in new[] {5,10,15,30,60}) {
-                int selected=option;
-                var choice=new ToolStripMenuItem(selected+" min");
-                choice.Checked = selected==intervalMinutes;
-                choice.Click += delegate {
-                    File.WriteAllText(intervalPath,selected.ToString());
-                    intervalMinutes=selected;
-                    dimAfter=DateTime.UtcNow.AddMinutes(intervalMinutes);
-                    intervalMenu.Text="Idle delay: "+intervalMinutes+" min";
-                    foreach(ToolStripMenuItem item in intervalMenu.DropDownItems) item.Checked = item == choice;
-                    Apply();
-                };
-                intervalMenu.DropDownItems.Add(choice);
-            }
-            menu.Items.Add(intervalMenu);
-            menu.Items.Add("Dim built-in panel now", null, delegate { SetPanel(true); Apply(); });
-            menu.Items.Add("Restore with Windows sign-in", null, delegate { if (Panel.Dimmed) RequestNativeLock(); });
-            menu.Items.Add("Lock Windows now", null, delegate { RequestNativeLock(); });
-            menu.Items.Add("Exit (release sleep prevention)", null, delegate {
-                if (Panel.Dimmed && !session.Locked) { exitAfterLock = true; if (!RequestNativeLock()) exitAfterLock=false; }
-                else ExitThread();
-            });
+            menu.Code.Click+=delegate {
+                if(gate.Active || configuring) return;
+                gate.Local();
+                configuring=true;
+                try { CodePanel.Configure(gate); }
+                finally { configuring=false; gate.Local(); Post(flow.ResetIdle); RefreshMenu(); }
+            };
+            menu.Quit.Click+=delegate {
+                if(ending || exiting) return;
+                if(gate.Active) { gate.Local(); return; }
+                gate.Local();
+                exiting=true;
+                Release();
+                Post(delegate {
+                    flow.Activity();
+                    eventSink.BeginInvoke((Action)delegate { ExitThread(); });
+                },true);
+            };
             trayImage = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             icon = new NotifyIcon { Icon = trayImage ?? SystemIcons.Application, ContextMenuStrip = menu };
             icon.MouseClick += delegate(object sender, MouseEventArgs e) {
-                if (e.Button == MouseButtons.Left) ToggleDim();
+                if (e.Button == MouseButtons.Left) Manual(true);
             };
             eventSink=new Control();
             var hwnd=eventSink.Handle;
-            hotkey=new NightShortcut(ToggleDim);
-            SystemEvents.SessionSwitch += OnSessionSwitch;
+            hotkey=new NightShortcut(delegate { Manual(true); });
+            input=new WindowsInput(delegate {
+                if(!ending && !exiting && !pausing && Program.Now()>=ignoreReleaseUntil) LocalWork();
+            },delegate(bool locked) {
+                if(ending || exiting) return;
+                var state=WindowsInput.ConsoleStatus();
+                gate.ObserveSession(state,locked);
+                if(!gate.Active && state!=ConsoleState.Away)
+                    Post(delegate { flow.Session(locked); });
+            },
+            Shutdown,delegate { ending=true; Release(); },PowerChanged);
+            var worker=new Thread(Work) { IsBackground=true, Name="Agentic Nights panel" };
+            worker.Start();
+            RefreshMenu();
             Apply();
             icon.Visible = true;
-            timer = new System.Windows.Forms.Timer { Interval = 4000 };
+            if(gate.StorageError) Warn("Saved code unavailable. App lock is off. Set a new code in the tray menu.");
+            timer = new System.Windows.Forms.Timer { Interval = 2000 };
             timer.Tick += delegate { Apply(); };
             timer.Start();
         }
 
-        private void ToggleDim() {
-            if (session.Locked) return;
-            if (Panel.Dimmed) RequestNativeLock();
-            else { SetPanel(true); Apply(); }
+        // All callbacks enqueue work. A stalled WMI provider cannot hold up
+        // WM_QUERYENDSESSION, the native lock screen or the tray message pump.
+        private void Post(Action job,bool urgent=false) {
+            if(disposed || (!urgent && (ending || exiting))) return;
+            jobs.Add(job);
         }
-
-        private bool RequestNativeLock() {
-            if (LockWorkStation()) return true;
-            // Failure must never brighten the unlocked desktop.
-            icon.ShowBalloonTip(3500,"Agentic Nights","Windows did not accept the lock request. Use Win+L.",ToolTipIcon.Warning);
-            return false;
-        }
-
-        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e) {
-            if (e.Reason != SessionSwitchReason.SessionLock && e.Reason != SessionSwitchReason.SessionUnlock) return;
-            if (eventSink.IsDisposed) return;
-            try {
-                eventSink.BeginInvoke((Action)delegate {
-                    if (!session.Update(e.Reason)) return;
-                    // Only the real Windows lock event authorizes restoration to show the
-                    // native sign-in screen. LockWorkStation returning true is not enough.
-                    if (session.Locked) {
-                        if (Panel.Dimmed) SetPanel(false);
-                        if (exitAfterLock) ExitThread();
-                    } else dimAfter=DateTime.UtcNow.AddMinutes(intervalMinutes);
-                    if (!exitAfterLock) Apply();
-                });
-            } catch (InvalidOperationException) { }
-        }
-
-        private void SetPanel(bool dim) {
-            try {
-                if (dim) Panel.Dim();
-                else { Panel.Restore(); dimAfter = DateTime.UtcNow.AddMinutes(intervalMinutes); }
-                panelError="";
+        private void Work() {
+            foreach(Action job in jobs.GetConsumingEnumerable()) {
+                try { job(); flow.Error=""; }
+                catch(Exception e) {
+                    flow.Error=e.GetType().Name;
+                    if(exiting && !ending) {
+                        eventSink.BeginInvoke((Action)delegate {
+                            exiting=false;
+                            icon.ShowBalloonTip(3500,"Agentic Nights","Restore failed. Retrying in the background.",ToolTipIcon.Warning);
+                        });
+                    }
+                }
+                panelStatus=flow.State+"; panelError="+flow.Error;
             }
-            catch(Exception ex) { panelError=ex.GetType().Name; dimAfter=DateTime.UtcNow.AddMinutes(intervalMinutes); }
         }
-
+        private void PowerChanged(PowerNotice notice) {
+            if(disposed || ending || exiting) return;
+            bool woke=battery.PowerChange(notice,gate);
+            pausing=battery.Suspended;
+            if(pausing) {
+                // Do not wait on WMI or reveal the desktop as Windows suspends.
+                Release();
+                Post(flow.Activity);
+                return;
+            }
+            if(woke) {
+                renewPower=true;
+                Post(flow.Activity); // Also recovers missed suspend and failed writes.
+            }
+            eventSink.BeginInvoke((Action)Apply);
+        }
+        private bool CanLock() {
+            return !pausing && !configuring && !ending && !exiting && input.Listening &&
+                   WindowsInput.ConsoleStatus()==ConsoleState.Open;
+        }
+        private void Warn(string message) {
+            icon.ShowBalloonTip(5000,"Agentic Nights",message,ToolTipIcon.Warning);
+        }
+        private void SetDisplayPower(bool keep) {
+            if(keep==keepDisplays) return;
+            if(!keep && !DisplayOutputs.ExternalOnly(DisplayOutputs.Read())) { RefreshMenu(); return; }
+            if(!Preferences.SaveDisplayPower(displaySetting,keep)) {
+                Warn("Could not save display power. The previous setting is unchanged.");
+                return;
+            }
+            keepDisplays=keep;
+            RefreshMenu(); Apply();
+        }
+        private void RefreshMenu() {
+            menu.UpdateState(gate.Configured,gate.OnIdle,autoDim,policy,
+                Supply.Read().Eligible,
+                input.Listening,gate.Dimmed || RecoveryPending(),
+                intervalMinutes,hotkey.Registered,keepDisplays,DisplayOutputs.ExternalOnly(DisplayOutputs.Read()));
+        }
+        private bool RecoveryPending() {
+            return File.Exists(Path.Combine(Program.Home,"brightness-restore.txt"));
+        }
+        private void RenderLock(CoverMode mode) {
+            try {
+                currentCover=mode;
+                covers.Show(gate);
+                // Show black first. Delay hardware work until the worker is free.
+                Post(delegate {
+                    if(mode!=currentCover) return;
+                    if(mode==CoverMode.Black || mode==CoverMode.Dimmed) {
+                        if(!Supply.Read().Eligible || pausing) return;
+                        flow.PanelAllowed=true;
+                        flow.Listening=input.Listening;
+                    }
+                    flow.Cover(mode);
+                });
+            } catch(Exception) {
+                covers.Dispose(); currentCover=CoverMode.Open;
+                if(mode==CoverMode.Dimmed) {
+                    gate.Local();
+                    Warn("Could not cover every display. Blackout cancelled.");
+                } else {
+                    gate.Abort();
+                    Warn("App lock unavailable. Covers removed and idle locking disabled.");
+                }
+                Post(flow.Activity); RefreshMenu();
+            }
+        }
+        private void LocalWork() {
+            bool covered=gate.Covered;
+            gate.Local();
+            if(!covered) Post(flow.Activity);
+        }
+        private void Manual(bool toggle) {
+            if(gate.Active) { gate.Local(); return; }
+            if(!gate.Dimmed && RecoveryPending()) { Post(flow.Activity); return; }
+            bool available=CanLock() && Supply.Read().Eligible;
+            gate.Blackout(available,toggle);
+            if(gate.Dimmed) ignoreReleaseUntil=Program.Now()+750;
+        }
+        private void Release() {
+            try { request.Set(false); } catch(Exception) { }
+        }
+        private void Shutdown(bool query) {
+            if(disposed) return;
+            ending=query;
+            if(query) { if(gate.Dimmed) gate.Local(); Release(); Post(flow.BeginEnd,true); }
+            else { Post(flow.CancelEnd,true); Apply(); }
+        }
         private void Apply() {
-            var line = SystemInformation.PowerStatus.PowerLineStatus;
-            string detail = "";
-            try { request.Set(policy && line == PowerLineStatus.Online); }
-            catch (Exception ex) { detail = "; power API error=" + ex.GetType().Name; }
-            if (Panel.Dimmed && line != PowerLineStatus.Online) SetPanel(false);
-            else if (session.MayAutoDim && autoDim && policy && !Panel.Dimmed && line == PowerLineStatus.Online && DateTime.UtcNow >= dimAfter && Panel.IdleFor(intervalMinutes)) SetPanel(true);
-            toggle.Checked = policy;
-            icon.Text = request.Enabled ? "Agentic Nights: awake on AC" : "Agentic Nights: sleep prevention off";
-            string current = "ac=" + line + "; enabled=" + request.Enabled + "; preference=" + policy + "; lock=" + session.Locked + "; hotkey=" + hotkey.Registered + "; idleMinutes=" + intervalMinutes + "; dimmed=" + Panel.Dimmed + "; panelError=" + panelError + detail;
-            if (current != previous) { Program.Record("running", current); previous = current; }
+            if(disposed || ending || exiting || pausing) return;
+            var supply=Supply.Read();
+            var line=supply.Line;
+            bool eligible=supply.Eligible;
+            var console=WindowsInput.ConsoleStatus();
+            gate.ObserveSession(console,null);
+            if(gate.Dimmed && !input.Listening) gate.Local();
+            // Existing covers remain until local use, native lock or sleep.
+            bool panelAllowed=eligible || gate.Covered;
+            // One UI deadline decides between app lock and passive blackout.
+            // The worker only changes panel brightness after the covers succeed.
+            gate.Tick(eligible && policy && !configuring && input.Listening &&
+                console==ConsoleState.Open,intervalMinutes,autoDim && !RecoveryPending());
+            if(gate.Covered && covers.LayoutChanged) RenderLock(gate.Mode);
+            int minutes=intervalMinutes;
+            string detail="";
+            try {
+                // Explicit sleep can terminate Windows power requests. Use a fresh
+                // handle on resume, even if the cached booleans still say on.
+                if(renewPower) {
+                    var old=request;
+                    request=new PowerRequest();
+                    renewPower=false;
+                    try { old.Dispose(); } catch(System.ComponentModel.Win32Exception) { }
+                }
+                bool externalOnly=!keepDisplays && DisplayOutputs.ExternalOnly(DisplayOutputs.Read());
+                request.Set(policy && eligible,DisplayOutputs.MustKeep(keepDisplays,externalOnly),console);
+                powerWarning=false;
+            } catch(Exception ex) {
+                detail="; power API error="+ex.GetType().Name;
+                if(!powerWarning) Warn("Windows power request failed. Sleep prevention may be unavailable. Retrying.");
+                powerWarning=true;
+            }
+            if(!battery.Handoff(supply,gate,console))
+                Warn("Windows lock failed. App lock remains active. Windows may sleep.");
+            if(Interlocked.Exchange(ref tickPending,1)==0) {
+                Post(delegate {
+                    try {
+                        flow.PanelAllowed=panelAllowed;
+                        flow.Minutes=minutes;
+                        flow.Automatic=false; flow.Listening=input.Listening;
+                        flow.Tick();
+                    } finally { Interlocked.Exchange(ref tickPending,0); }
+                });
+            }
+            if(menu.Visible) RefreshMenu();
+            icon.Text = gate.Active ? "Agentic Nights: app locked" : gate.Dimmed ? "Agentic Nights: displays blacked out" : supply.Low ? "Agentic Nights: low battery, sleep allowed" :
+                request.Enabled ? (line==PowerLineStatus.Online ? "Agentic Nights: awake on AC" : "Agentic Nights: awake on battery") :
+                "Agentic Nights: sleep prevention off";
+            string current="ac="+line+"; batteryPercent="+supply.Percent+"; enabled="+request.Enabled+"; preference="+policy+
+                "; displaysRequested="+request.Displays+"; hotkey="+hotkey.Registered+"; input="+input.Listening+"; pad="+input.Touchpad+
+                "; appLock="+gate.Mode+"; lockOnIdle="+gate.OnIdle+"; notifications="+input.Notifications+"; idleMinutes="+minutes+"; panel="+panelStatus+detail;
+            if(current!=previous) { Program.Record("running",current); previous=current; }
         }
-
         protected override void ExitThreadCore() {
-            SystemEvents.SessionSwitch -= OnSessionSwitch;
+            disposed=true;
+            covers.Dispose(); gate.Dispose();
+            input.Dispose();
             hotkey.Dispose();
             eventSink.Dispose();
+            jobs.CompleteAdding();
             timer.Stop();
             timer.Dispose();
             icon.Visible = false;
             icon.Dispose();
+            menu.Dispose();
             if (trayImage != null) trayImage.Dispose();
-            SetPanel(false);
             try { request.Dispose(); Program.Record("stopped", "power request released"); }
             catch (Exception ex) { Program.Record("stopped", "release error=" + ex.GetType().Name); }
             base.ExitThreadCore();
@@ -328,7 +466,12 @@ namespace AgenticNights {
     internal static class Program {
         internal static readonly string Home =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgenticNights");
+        private static readonly Stopwatch elapsed=Stopwatch.StartNew();
+        internal static long Now() { return elapsed.ElapsedMilliseconds; }
         internal static void Record(string state, string detail) {
+            try { WriteStatus(state,detail); } catch(IOException) {} catch(UnauthorizedAccessException) {}
+        }
+        private static void WriteStatus(string state,string detail) {
             Directory.CreateDirectory(Home);
             string dest = Path.Combine(Home, "status.txt");
             string temp = Path.Combine(Home, "status." + Process.GetCurrentProcess().Id + ".tmp");
@@ -337,30 +480,35 @@ namespace AgenticNights {
                 + "; state=" + state + "; " + detail + Environment.NewLine);
             if (File.Exists(dest)) File.Replace(temp, dest, null); else File.Move(temp, dest);
         }
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
         [STAThread]
         private static int Main(string[] args) {
-            if (args.Length == 1 && args[0] == "--session-test") {
-                var session = new SessionState();
-                if (!session.MayAutoDim || session.Update(SessionSwitchReason.RemoteConnect)) return 31;
-                if (!session.Update(SessionSwitchReason.SessionLock) || !session.Locked || session.MayAutoDim) return 32;
-                if (!session.Update(SessionSwitchReason.SessionUnlock) || session.Locked || !session.MayAutoDim) return 33;
-                return 0;
+            if(args.Length==0 || (args.Length==1 && args[0]=="--cover-test"))
+                SetProcessDpiAwarenessContext(new IntPtr(-4));
+            if(args.Length==1 && args[0]=="--battery-test") return BatteryTests.Run();
+            if(args.Length==1 && args[0]=="--menu-test") return MenuTest.Run();
+            if(args.Length==1 && args[0]=="--cover-test") return Curtain.Probe();
+            if(args.Length==2 && args[0]=="--restart-check") return WorkflowTests.RestartCheck(args[1]);
+            if(args.Length==1 && (args[0]=="--workflow-test" || args[0]=="--session-test"))
+                return WorkflowTests.Run();
+            if(args.Length==1 && args[0]=="--probe") {
+                try {
+                    var supply=Supply.Read();
+                    Console.WriteLine("source="+supply.Line+" percent="+supply.Percent+" eligible="+supply.Eligible);
+                    var outputs=DisplayOutputs.Read();
+                    Console.WriteLine("Active connector IDs="+String.Join(",",outputs)+" external-only="+DisplayOutputs.ExternalOnly(outputs));
+                    var r=new Panel().Read();
+                    Console.WriteLine(r==null?"No active WMI panel, using display covers only":"brightness="+r.Value+" minimum="+r.Low+" session="+WindowsInput.ConsoleStatus());
+                    Console.WriteLine(WindowsInput.Probe());
+                    using(var input=new WindowsInput(delegate{},delegate{},delegate{},delegate{})) {
+                        Console.WriteLine("raw input="+input.Listening+" pad="+input.Touchpad+" wts="+input.Notifications);
+                        return input.Listening && input.Notifications ? 0 : 41;
+                    }
+                } catch(Exception ex) { Console.Error.WriteLine(ex); return 42; }
             }
             if (args.Length == 1 && args[0] == "--icon-test") {
                 using (var visual = Icon.ExtractAssociatedIcon(Application.ExecutablePath)) return visual != null && visual.Width >= 16 ? 0 : 20;
-            }
-            if (args.Length == 1 && args[0] == "--restore-brightness") {
-                try { Panel.Restore(); return 0; } catch { return 14; }
-            }
-            if (args.Length == 1 && args[0] == "--dim-test") {
-                try {
-                    byte current=Panel.Current(), low=Panel.Minimum();
-                    if (current==low || Panel.Dimmed) return 15;
-                    try { Panel.Dim(); if(Panel.Current()!=low) return 16; }
-                    finally { Panel.Restore(); }
-                    return Panel.Current()==current ? 0 : 17;
-                }
-                catch { return 18; }
             }
             if (args.Length == 1 && args[0] == "--self-test") {
                 try {
@@ -375,10 +523,12 @@ namespace AgenticNights {
                 }
                 catch (System.ComponentModel.Win32Exception e) { return e.NativeErrorCode == 0 ? 12 : e.NativeErrorCode; }
             }
+            if(args.Length!=0) return 64; // Never fall through from a misspelled diagnostic.
             bool created;
             using (var mutex = new Mutex(true, @"Local\AgenticNights-" + Environment.UserName, out created)) {
                 if (!created) return 0;
                 try {
+                    Directory.CreateDirectory(Home);
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
                     Application.Run(new Tray());
