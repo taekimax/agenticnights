@@ -1,5 +1,11 @@
 # Development
 
+Both platforms share `main`. Mac sources, tests and scripts remain at the root. [Windows build and test instructions](windows/README.md#build-and-check) and the complete Windows implementation live under `windows/`. Use separate versions and tags for each platform.
+
+**Release routing.** Keep the existing Mac `v<version>` tags. Sparkle reads `releases/latest/download/appcast.xml` from this repository. Use `windows-v<version>` tags for Windows and leave Windows-only releases unmarked as latest (for example, `gh release create windows-v<version> --latest=false` with the appropriate assets and target). After publishing, verify that the latest release still serves the signed Mac appcast and its referenced archive.
+
+## macOS
+
 Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.3.0 (build 21). [User guide](README.md).
 
 ## Build and delivery

@@ -1,8 +1,15 @@
-# agenticnights
+# Agentic Nights
 
 <img src="Resources/Brand/agenticnights-moon-transparent-v1.png" width="96" height="96" alt="agenticnights">
 
-[English](#english) · [한국어](#한국어)
+Keep the desktop available to agents while physical displays are black. Both platform implementations live on `main` and ship independently.
+
+| Platform | Source version | Build and test |
+|---|---|---|
+| macOS · Apple silicon | 2.3.0 (21) | [Mac development guide](DEVELOPMENT.md) · `./Scripts/build.sh` and `./Scripts/test.sh` from the repository root |
+| Windows · x64 | 0.10 | [Windows guide](windows/README.md#build-and-check) · `.\windows\Build.ps1 -Test` in PowerShell from the repository root |
+
+**macOS guide** · [English](#english) · [한국어](#한국어) &nbsp; **Windows** · [English](windows/README.md)
 
 ## English
 
@@ -12,7 +19,7 @@ Screen blackout and sleep prevention for macOS, without a system permission gran
 
 ### Install
 
-Download the Apple silicon app from [GitHub Releases](https://github.com/taekimax/agenticnights/releases/latest), unzip it and copy it to Applications. This release uses ad-hoc signing and is not notarized.
+For the latest published Mac build, download the Apple silicon app from [GitHub Releases](https://github.com/taekimax/agenticnights/releases/latest), unzip it and copy it to Applications. The version on main may be newer. The Mac app uses ad-hoc signing and is not notarized.
 
 To build from source, install Git, Python 3, Xcode Command Line Tools and an internet connection for the pinned Sparkle dependency.
 
@@ -85,7 +92,7 @@ Existing authentication preferences move to macOS account authentication. The re
 
 ### 설치
 
-[GitHub Releases](https://github.com/taekimax/agenticnights/releases/latest)에서 Apple Silicon용 앱을 받아 압축을 풀고 응용 프로그램 폴더로 옮기세요. 이번 배포는 임시 서명을 사용하며 Apple 공증을 받지 않았습니다.
+[GitHub Releases](https://github.com/taekimax/agenticnights/releases/latest)에서 Apple Silicon용 앱을 받아 압축을 풀고 응용 프로그램 폴더로 옮기세요. 소스 버전은 배포 버전보다 최신일 수 있습니다. Mac 앱은 임시 서명을 사용하며 Apple 공증을 받지 않았습니다.
 
 소스에서 빌드하려면 Git, Python 3, Xcode Command Line Tools와 Sparkle 다운로드를 위한 인터넷 연결이 필요합니다.
 
