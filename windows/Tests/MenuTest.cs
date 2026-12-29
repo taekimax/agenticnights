@@ -18,7 +18,8 @@ namespace AgenticNights {
         static void HiddenDisplays() {
             var origin=new Rectangle(0,0,960,540);
             var left=new Rectangle(-800,100,800,600);
-            var above=new Rectangle(0,-720,1280,720);
+            // Keep simulated windows within WinForms tracking limits on small CI desktops.
+            var above=new Rectangle(0,-480,854,480);
             var one=new DisplayLayout(new[]{origin},0);
             var two=new DisplayLayout(new[]{left,origin},1);
             var three=new DisplayLayout(new[]{left,origin,above},1);
