@@ -1,6 +1,6 @@
 # Starlight artwork
 
-The generated transparent master `agenticnights-starlight-v1.png` supplies the macOS app icon and Windows app and tray icons. The Mac menu bar uses the matching SF Symbols `sparkle` and `sparkles` for normal and update states.
+The generated transparent master `agenticnights-starlight-v2.png` supplies the macOS app icon and Windows app and tray icons. The pastel graffiti design replaces the glass star in v1. `Sources/StatusIcon.swift` draws the matching menu bar template with a small upper-right star, lower-left cross and optional lower-right update dot.
 
 ## Previous moon artwork
 

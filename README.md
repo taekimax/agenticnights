@@ -1,13 +1,13 @@
 # Agentic Nights
 
-<img src="Resources/Brand/agenticnights-starlight-v1.png" width="96" height="96" alt="agenticnights">
+<img src="Resources/Brand/agenticnights-starlight-v2.png" width="96" height="96" alt="agenticnights">
 
 Keep the desktop available to agents while physical displays are black. Both platform implementations live on `main` and ship independently.
 
 | Platform | Source version | Build and test |
 |---|---|---|
-| macOS · Apple silicon | 2.4.1 (23) | [Mac development guide](DEVELOPMENT.md) · `./Scripts/build.sh` and `./Scripts/test.sh` from the repository root |
-| Windows · x64 | 0.12 | [Windows guide](windows/README.md#build-and-check) · `.\windows\Build.ps1 -Test` in PowerShell from the repository root |
+| macOS · Apple silicon | 2.4.2 (24) | [Mac development guide](DEVELOPMENT.md) · `./Scripts/build.sh` and `./Scripts/test.sh` from the repository root |
+| Windows · x64 | 0.13 | [Windows guide](windows/README.md#build-and-check) · `.\windows\Build.ps1 -Test` in PowerShell from the repository root |
 
 **macOS guide** · [English](#english) · [한국어](#한국어) &nbsp; **Windows** · [English](windows/README.md)
 
@@ -15,7 +15,7 @@ Keep the desktop available to agents while physical displays are black. Both pla
 
 Screen blackout and sleep prevention for macOS, without a system permission grant.
 
-**2.4.1 · build 23 · macOS 13+ · English / Korean · MIT**
+**2.4.2 · build 24 · macOS 13+ · English / Korean · MIT**
 
 ### Install
 
@@ -72,7 +72,7 @@ Turn on **Open at login** in Settings to start agenticnights whenever you log in
 
 Right-click the star and choose **Check for Updates…**. Automatic checks run silently about once a day, including during blackout. They default to on and respect your existing choice. Toggle them in the menu or Settings. Settings shows the installed version, any available update and the last successful check.
 
-Extra sparkles beside the star mean an update is available. Choose **Review Update…** while the session is open and the displays are visible. Sparkle verifies the signed download and asks when to install and restart. Only the interactive update session pauses blackout. After you approve a download, deferring restart can install it at quit.
+A dot at the lower right of the star means an update is available. Choose **Review Update…** while the session is open and the displays are visible. Sparkle verifies the signed download and asks when to install and restart. Only the interactive update session pauses blackout. After you approve a download, deferring restart can install it at quit.
 
 ### Language and upgrades
 
@@ -88,7 +88,7 @@ Existing authentication preferences move to macOS account authentication. The re
 
 시스템 권한 허용 없이 사용하는 macOS 화면 가리기·잠자기 방지 앱입니다.
 
-**2.4.1 · 빌드 23 · macOS 13 이상 · 영어 / 한국어 · MIT**
+**2.4.2 · 빌드 24 · macOS 13 이상 · 영어 / 한국어 · MIT**
 
 ### 설치
 
@@ -145,7 +145,7 @@ open /Applications/agenticnights.app
 
 별빛 아이콘을 우클릭하고 **업데이트 확인…**을 선택하세요. 자동 확인은 하루에 한 번 정도 화면 가리기 중에도 조용히 실행됩니다. 기본값은 켜짐이며 기존 설정은 유지됩니다. 메뉴나 설정에서 자동 확인을 변경할 수 있습니다. 설정에는 설치된 버전, 사용할 수 있는 업데이트와 마지막 확인 성공 시각이 표시됩니다.
 
-별빛 아이콘 옆에 작은 별들이 나타나면 업데이트가 있습니다. 화면 가리기를 해제한 뒤 **업데이트 보기…**를 선택하세요. Sparkle이 다운로드한 파일의 서명을 검증하며 설치와 재시작은 사용자가 결정합니다. 업데이트 창을 열었을 때만 화면 가리기가 일시 중지됩니다. 다운로드를 승인한 뒤 재시작을 미루면 앱 종료 시 설치될 수 있습니다.
+별빛 아이콘 오른쪽 아래에 점이 나타나면 업데이트가 있습니다. 화면 가리기를 해제한 뒤 **업데이트 보기…**를 선택하세요. Sparkle이 다운로드한 파일의 서명을 검증하며 설치와 재시작은 사용자가 결정합니다. 업데이트 창을 열었을 때만 화면 가리기가 일시 중지됩니다. 다운로드를 승인한 뒤 재시작을 미루면 앱 종료 시 설치될 수 있습니다.
 
 ### 언어와 업그레이드
 

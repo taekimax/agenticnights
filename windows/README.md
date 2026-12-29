@@ -1,4 +1,4 @@
-# Agentic Nights for Windows 0.12
+# Agentic Nights for Windows 0.13
 
 Keep a Windows desktop available for agents while the local screens are black.
 This per-user WinForms app runs after sign-in. It never signs in to Windows.
