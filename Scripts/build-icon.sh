@@ -2,7 +2,7 @@
 set -euo pipefail
 project_root="${0:A:h:h}"
 iconset="$project_root/.build/AppIcon.iconset"
-source_image="$project_root/Resources/Brand/agenticnights-moon-transparent-v1.png"
+source_image="$project_root/Resources/Brand/agenticnights-starlight-v1.png"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$source_image" --out "$iconset/icon_${size}x${size}.png" >/dev/null

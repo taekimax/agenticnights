@@ -1,13 +1,13 @@
 # Agentic Nights
 
-<img src="Resources/Brand/agenticnights-moon-transparent-v1.png" width="96" height="96" alt="agenticnights">
+<img src="Resources/Brand/agenticnights-starlight-v1.png" width="96" height="96" alt="agenticnights">
 
 Keep the desktop available to agents while physical displays are black. Both platform implementations live on `main` and ship independently.
 
 | Platform | Source version | Build and test |
 |---|---|---|
-| macOS · Apple silicon | 2.4.0 (22) | [Mac development guide](DEVELOPMENT.md) · `./Scripts/build.sh` and `./Scripts/test.sh` from the repository root |
-| Windows · x64 | 0.11 | [Windows guide](windows/README.md#build-and-check) · `.\windows\Build.ps1 -Test` in PowerShell from the repository root |
+| macOS · Apple silicon | 2.4.1 (23) | [Mac development guide](DEVELOPMENT.md) · `./Scripts/build.sh` and `./Scripts/test.sh` from the repository root |
+| Windows · x64 | 0.12 | [Windows guide](windows/README.md#build-and-check) · `.\windows\Build.ps1 -Test` in PowerShell from the repository root |
 
 **macOS guide** · [English](#english) · [한국어](#한국어) &nbsp; **Windows** · [English](windows/README.md)
 
@@ -15,7 +15,7 @@ Keep the desktop available to agents while physical displays are black. Both pla
 
 Screen blackout and sleep prevention for macOS, without a system permission grant.
 
-**2.4.0 · build 22 · macOS 13+ · English / Korean · MIT**
+**2.4.1 · build 23 · macOS 13+ · English / Korean · MIT**
 
 ### Install
 
@@ -37,8 +37,8 @@ The installer preserves settings and translations and moves the previous app to 
 
 | Action | Result |
 | --- | --- |
-| Left-click the moon | Black Out Now by default; choose Open menu or Turn sleep prevention on or off in Settings |
-| Right-click the moon | Open the menu |
+| Left-click the star | Black Out Now by default; choose Open menu or Turn sleep prevention on or off in Settings |
+| Right-click the star | Open the menu |
 | Control+Option+Command+B | Black out the screen or end blackout; change the shortcut in Settings |
 | Change a setting | Apply immediately; minute fields apply on Return or leaving the field |
 
@@ -70,9 +70,9 @@ Turn on **Open at login** in Settings to start agenticnights whenever you log in
 
 ### App updates
 
-Right-click the moon and choose **Check for Updates…**. Automatic checks run silently about once a day, including during blackout. They default to on and respect your existing choice. Toggle them in the menu or Settings. Settings shows the installed version, any available update and the last successful check.
+Right-click the star and choose **Check for Updates…**. Automatic checks run silently about once a day, including during blackout. They default to on and respect your existing choice. Toggle them in the menu or Settings. Settings shows the installed version, any available update and the last successful check.
 
-Stars beside the moon mean an update is available. Choose **Review Update…** while the session is open and the displays are visible. Sparkle verifies the signed download and asks when to install and restart. Only the interactive update session pauses blackout. After you approve a download, deferring restart can install it at quit.
+Extra sparkles beside the star mean an update is available. Choose **Review Update…** while the session is open and the displays are visible. Sparkle verifies the signed download and asks when to install and restart. Only the interactive update session pauses blackout. After you approve a download, deferring restart can install it at quit.
 
 ### Language and upgrades
 
@@ -88,7 +88,7 @@ Existing authentication preferences move to macOS account authentication. The re
 
 시스템 권한 허용 없이 사용하는 macOS 화면 가리기·잠자기 방지 앱입니다.
 
-**2.4.0 · 빌드 22 · macOS 13 이상 · 영어 / 한국어 · MIT**
+**2.4.1 · 빌드 23 · macOS 13 이상 · 영어 / 한국어 · MIT**
 
 ### 설치
 
@@ -110,8 +110,8 @@ open /Applications/agenticnights.app
 
 | 조작 | 동작 |
 | --- | --- |
-| 달 아이콘 좌클릭 | 기본값은 지금 화면 가리기. 설정에서 메뉴 열기 또는 잠자기 방지 켜기·끄기로 변경 |
-| 달 아이콘 우클릭 | 항상 메뉴 열기 |
+| 별빛 아이콘 좌클릭 | 기본값은 지금 화면 가리기. 설정에서 메뉴 열기 또는 잠자기 방지 켜기·끄기로 변경 |
+| 별빛 아이콘 우클릭 | 항상 메뉴 열기 |
 | Control+Option+Command+B | 화면 가리기·해제. 설정에서 단축키 변경 가능 |
 | 설정 변경 | 즉시 적용. 분 입력 칸은 Return을 누르거나 다른 칸으로 옮기면 적용 |
 
@@ -143,9 +143,9 @@ open /Applications/agenticnights.app
 
 ### 앱 업데이트
 
-달 아이콘을 우클릭하고 **업데이트 확인…**을 선택하세요. 자동 확인은 하루에 한 번 정도 화면 가리기 중에도 조용히 실행됩니다. 기본값은 켜짐이며 기존 설정은 유지됩니다. 메뉴나 설정에서 자동 확인을 변경할 수 있습니다. 설정에는 설치된 버전, 사용할 수 있는 업데이트와 마지막 확인 성공 시각이 표시됩니다.
+별빛 아이콘을 우클릭하고 **업데이트 확인…**을 선택하세요. 자동 확인은 하루에 한 번 정도 화면 가리기 중에도 조용히 실행됩니다. 기본값은 켜짐이며 기존 설정은 유지됩니다. 메뉴나 설정에서 자동 확인을 변경할 수 있습니다. 설정에는 설치된 버전, 사용할 수 있는 업데이트와 마지막 확인 성공 시각이 표시됩니다.
 
-달 옆에 별이 나타나면 업데이트가 있습니다. 화면 가리기를 해제한 뒤 **업데이트 보기…**를 선택하세요. Sparkle이 다운로드한 파일의 서명을 검증하며 설치와 재시작은 사용자가 결정합니다. 업데이트 창을 열었을 때만 화면 가리기가 일시 중지됩니다. 다운로드를 승인한 뒤 재시작을 미루면 앱 종료 시 설치될 수 있습니다.
+별빛 아이콘 옆에 작은 별들이 나타나면 업데이트가 있습니다. 화면 가리기를 해제한 뒤 **업데이트 보기…**를 선택하세요. Sparkle이 다운로드한 파일의 서명을 검증하며 설치와 재시작은 사용자가 결정합니다. 업데이트 창을 열었을 때만 화면 가리기가 일시 중지됩니다. 다운로드를 승인한 뒤 재시작을 미루면 앱 종료 시 설치될 수 있습니다.
 
 ### 언어와 업그레이드
 

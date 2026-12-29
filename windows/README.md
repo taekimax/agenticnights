@@ -1,4 +1,4 @@
-# Agentic Nights for Windows 0.11
+# Agentic Nights for Windows 0.12
 
 Keep a Windows desktop available for agents while the local screens are black.
 This per-user WinForms app runs after sign-in. It never signs in to Windows.
@@ -25,7 +25,7 @@ screen and steps aside for normal sign-in. A restart also clears the app lock.
 Use **App → Updates** to check now, change automatic checks, or see your
 installed version, available version and last successful check. Checks default
 to on, run daily and retry an hour after a failure. They read only the Windows
-feed. A gold dot on the moon and the App menu indicate an available update.
+feed. A gold dot on the star and the App menu indicate an available update.
 Discovery never opens a dialog or pauses blackout.
 
 Select **Install and restart** and confirm to download the portable executable.

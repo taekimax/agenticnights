@@ -1,4 +1,8 @@
-# Moon artwork
+# Starlight artwork
+
+The generated transparent master `agenticnights-starlight-v1.png` supplies the macOS app icon and Windows app and tray icons. The Mac menu bar uses the matching SF Symbols `sparkle` and `sparkles` for normal and update states.
+
+## Previous moon artwork
 
 - `agenticnights-moon-transparent-v1.png`: selected 1254 × 1254 RGBA master for the app icon and profile images. Transparent exterior and inner opening, antialiased edges.
 - `agenticnights-moon-dark-v1.png`: original generated artwork, retained as the pixel source.

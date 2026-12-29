@@ -11,8 +11,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Agentic Nights for Windows")]
 [assembly: System.Reflection.AssemblyProduct("Agentic Nights")]
-[assembly: System.Reflection.AssemblyFileVersion("0.11.0.0")]
-[assembly: System.Reflection.AssemblyVersion("0.11.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.12.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.12.0.0")]
 
 namespace AgenticNights {
     // Windows counts each request. Update only the parts that changed.

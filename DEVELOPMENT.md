@@ -6,7 +6,7 @@ Both platforms share `main`. Mac sources, tests and scripts remain at the root. 
 
 ## macOS
 
-Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.4.0 (build 22). [User guide](README.md).
+Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.4.1 (build 23). [User guide](README.md).
 
 ## Build and delivery
 
@@ -24,7 +24,7 @@ Swift / AppKit, macOS 13+, Sparkle 2.10.1. Version 2.4.0 (build 22). [User guide
 
 Keep generated output in `.build/`. Preserve settings, translations and useful evidence. Use SSH for authenticated Git operations. The installed app root must remain owner-writable; do not change payload permissions recursively. Build, signing, installation, launch and live behavior require separate evidence. See the [current delivery record](docs/no-permission-delivery-2026-11-02.md) for PASS, FAIL and NOT RUN results; commands listed here are instructions, not a claim they were run.
 
-The build packages `Resources/Brand/agenticnights-moon-transparent-v1.png` into `AppIcon.icns` with `Scripts/build-icon.sh`. Source artwork and generation/cleanup records remain in `Resources/Brand/`.
+The build packages `Resources/Brand/agenticnights-starlight-v1.png` into `AppIcon.icns` with `Scripts/build-icon.sh`. Source artwork and generation/cleanup records remain in `Resources/Brand/`.
 
 ## Ownership
 

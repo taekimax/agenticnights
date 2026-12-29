@@ -346,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let button = statusItem?.button else { return }
         let enabled = settings.enabled || settings.awake.enabled || privacy.isCovered
         let pending = updates?.availableVersion
-        let symbol = pending == nil ? (enabled ? "moon.fill" : "moon") : "moon.stars.fill"
+        let symbol = pending == nil ? "sparkle" : "sparkles"
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "agenticnights")
         button.image?.isTemplate = true
         button.appearsDisabled = !enabled && pending == nil
