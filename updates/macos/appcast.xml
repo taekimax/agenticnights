@@ -3,20 +3,20 @@
     <channel>
         <title>agenticnights</title>
         <item>
-            <title>2.4.1</title>
-            <pubDate>Tue, 29 Dec 2026 15:58:53 +0900</pubDate>
+            <title>2.4.2</title>
+            <pubDate>Tue, 29 Dec 2026 16:07:15 +0900</pubDate>
             <link>https://github.com/taekimax/agenticnights</link>
-            <sparkle:fullReleaseNotesLink>https://github.com/taekimax/agenticnights/releases/tag/v2.4.1</sparkle:fullReleaseNotesLink>
-            <sparkle:version>23</sparkle:version>
-            <sparkle:shortVersionString>2.4.1</sparkle:shortVersionString>
+            <sparkle:fullReleaseNotesLink>https://github.com/taekimax/agenticnights/releases/tag/v2.4.2</sparkle:fullReleaseNotesLink>
+            <sparkle:version>24</sparkle:version>
+            <sparkle:shortVersionString>2.4.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h2>Agentic Nights 2.4.1</h2>
-<p>A new starlight app and menu bar icon. Extra sparkles indicate an available update. Coming from 2.2? This release also includes battery-aware sleep prevention, display recovery and quiet daily update checks.</p>
-<p>앱과 메뉴 막대 아이콘을 별빛으로 바꿨습니다. 작은 별들이 함께 나타나면 업데이트가 있습니다. 2.2에서 업데이트하면 배터리 잔량에 따른 잠자기 방지, 디스플레이 복구 개선, 조용한 일일 업데이트 확인도 적용됩니다.</p>
+            <description><![CDATA[<h2>Agentic Nights 2.4.2</h2>
+<p>Pastel graffiti artwork with a simple glint. The menu bar now shows a small star at the upper right and a tiny plus at the lower left. A dot at the lower right signals an available update.</p>
+<p>파스텔 그래피티 스타일에 간결한 반사광을 더했습니다. 메뉴 막대의 큰 별 오른쪽 위에는 작은 별, 왼쪽 아래에는 작은 십자가가 보입니다. 오른쪽 아래에 점이 나타나면 업데이트가 있습니다.</p>
 <p>Apple silicon · macOS 13+ · Ad-hoc signed, not notarized.</p>
 ]]></description>
-            <enclosure url="https://github.com/taekimax/agenticnights/releases/download/v2.4.1/agenticnights-2.4.1-arm64.zip" length="3200813" type="application/octet-stream" sparkle:edSignature="TISVel70pabZM/Biisf1Qkl2WfJYKFf7sfF80ngLafqrRr4PEWn1oDa/cRNpKrpGc4UrMcIxo9FZ8G+wwEbjCQ=="/>
+            <enclosure url="https://github.com/taekimax/agenticnights/releases/download/v2.4.2/agenticnights-2.4.2-arm64.zip" length="3296903" type="application/octet-stream" sparkle:edSignature="9PbXzzeJJk1kWSr3D5Qwv4ZJZb82Lp+fnvtNEB6awv+BcF5DiX10AQPo7h45EI+ycvlwMk74J4Zrcu8Y9YewBQ=="/>
         </item>
     </channel>
 </rss>
